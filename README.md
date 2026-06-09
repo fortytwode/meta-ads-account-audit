@@ -13,15 +13,16 @@ asset-type mix on top.
 
 Built and open-sourced by [RocketShip HQ](https://www.rocketshiphq.com), a
 performance marketing and creative agency for consumer subscription and
-transactional apps.
+trial-based apps.
 
 ## Who it is for (scope)
 
 In scope:
-- B2C consumer apps optimizing on a conversion event: install, registration,
-  trial, subscription, or purchase. The primary event is auto-detected per
-  account, so the output is event-agnostic and currency-aware (including
-  zero-decimal currencies like JPY and KRW).
+- B2C subscription and trial-based consumer apps (the primary fit). The engine
+  auto-detects the primary conversion event, so it also runs on registration,
+  purchase, and install funnels; output is currency-aware (including zero-decimal
+  currencies like JPY and KRW). The account-level lifetime view is shaped around
+  the trial-to-subscription funnel and degrades gracefully on other funnels.
 - iOS, Android, and web.
 - OUTCOME_APP_PROMOTION, OUTCOME_SALES, and APP_INSTALLS objectives.
 
