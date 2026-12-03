@@ -58,7 +58,7 @@ def pull_lifetime_monthly_account(ad_account_id: str, token: str, months: int = 
                 "access_token": token,
                 "level": "account",
                 "time_range": json.dumps({"since": fmt_date(ms), "until": fmt_date(until)}),
-                "fields": "spend,impressions,clicks,actions,conversions,date_start,date_stop",
+                "fields": "spend,impressions,clicks,inline_link_clicks,actions,action_values,conversions,date_start,date_stop",
             },
             max_pages=2,
         )
@@ -254,7 +254,7 @@ def pull_per_ad_monthly(ad_account_id: str, token: str, months: int = 12) -> lis
                     "access_token": token,
                     "level": "ad",
                     "time_range": json.dumps({"since": fmt_date(ms), "until": fmt_date(until)}),
-                    "fields": "ad_id,ad_name,adset_id,campaign_id,campaign_name,spend,impressions,inline_link_clicks,actions,conversions,video_thruplay_watched_actions,date_start,date_stop",
+                    "fields": "ad_id,ad_name,adset_id,campaign_id,campaign_name,spend,impressions,inline_link_clicks,actions,action_values,conversions,video_thruplay_watched_actions,date_start,date_stop",
                     "limit": 500,
                 },
                 max_pages=50,
@@ -315,7 +315,7 @@ def pull_reach_monthly(ad_account_id: str, token: str, months: int = 6) -> dict:
     since, until = complete_month_range(date.today(), months)
     out = {}
     for level in ("account", "campaign"):
-        fields = "spend,impressions,reach,frequency,cpm,actions,conversions,date_start,date_stop"
+        fields = "spend,impressions,reach,frequency,cpm,inline_link_clicks,actions,action_values,conversions,date_start,date_stop"
         if level == "campaign":
             fields = "campaign_id,campaign_name," + fields
         rows = paginate(
@@ -357,7 +357,7 @@ def pull_breakdown_monthly(ad_account_id: str, token: str, breakdowns: str, mont
             "breakdowns": breakdowns,
             "time_increment": "monthly",
             "time_range": json.dumps({"since": fmt_date(since), "until": fmt_date(until)}),
-            "fields": "spend,impressions,inline_link_clicks,actions,conversions,date_start,date_stop",
+            "fields": "spend,impressions,inline_link_clicks,actions,action_values,conversions,date_start,date_stop",
             "limit": 500,
         },
         max_pages=40,

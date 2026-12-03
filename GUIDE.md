@@ -104,8 +104,8 @@ Steps:
 4. Run `python run.py myapp`, then `python assemble.py myapp`. The audit data lands in `output/audit_myapp_<date>.md`.
 5. Give that file to Claude with **Prompt C** below. In Claude Code, open the folder and say "run the Meta account audit": it follows `SKILL.md` and does steps 2 to 5 itself.
 
-Two limits:
-- The engine audits cost per event (trials, subscriptions, purchases counted as events, installs). For a ROAS account, use Way 1 or Way 2 with Prompt B.
+Two things to know:
+- It handles both kinds of account. Cost per event is always audited. If Meta reports purchase value for your account, it also audits ROAS: revenue and ROAS by month, what moved ROAS (order value, conversion rate, CTR or CPM), and where spend sits against where revenue comes from.
 - It only reads. The token needs `ads_read` and nothing more.
 
 ## Before you act on it
@@ -686,6 +686,10 @@ RULES
   rank winners or losers on it.
 - If a section says "Not available" or reports spend with no conversions on a
   breakdown, say so. Never read it as zero results.
+- If the file has a "Revenue and ROAS" section with numbers, this is a value
+  account: lead with ROAS, revenue and average order value, and use cost per
+  purchase as support. A $400 order and a $4 order are not the same event. If that
+  section says value is not reported, audit on cost per event and say so once.
 - No em-dashes. Lead each bullet with the number. Round for reading.
 
 WRITE THE AUDIT IN THIS ORDER
@@ -697,7 +701,8 @@ WRITE THE AUDIT IN THIS ORDER
    in plain words a founder would use:
    1  Where spend sits (concentration, and ad sets too small to learn)
    2  The trend, with any step-change dated
-   3  Funnel read: media cost, creative, or conversion
+   3  Funnel read: media cost, creative, or conversion (for a ROAS account, the
+      ROAS decomposition)
    4  Reach and frequency: new people, or the same people more often
    5  Creative concentration
    6  Creative volume: new ads launched per month

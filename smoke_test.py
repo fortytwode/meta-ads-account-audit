@@ -26,6 +26,7 @@ FINGERPRINTS = [
     "## Historical anomaly deep-dives",
     "## Sub-noise inventory",
     "## Cadence views",
+    "## Revenue and ROAS",
     "## Reach and frequency",
     "## Creative volume, format mix and freshness",
     "## Video hook and hold",

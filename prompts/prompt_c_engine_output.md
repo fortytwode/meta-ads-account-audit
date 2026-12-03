@@ -17,6 +17,10 @@ RULES
   rank winners or losers on it.
 - If a section says "Not available" or reports spend with no conversions on a
   breakdown, say so. Never read it as zero results.
+- If the file has a "Revenue and ROAS" section with numbers, this is a value
+  account: lead with ROAS, revenue and average order value, and use cost per
+  purchase as support. A $400 order and a $4 order are not the same event. If that
+  section says value is not reported, audit on cost per event and say so once.
 - No em-dashes. Lead each bullet with the number. Round for reading.
 
 WRITE THE AUDIT IN THIS ORDER
@@ -28,7 +32,8 @@ WRITE THE AUDIT IN THIS ORDER
    in plain words a founder would use:
    1  Where spend sits (concentration, and ad sets too small to learn)
    2  The trend, with any step-change dated
-   3  Funnel read: media cost, creative, or conversion
+   3  Funnel read: media cost, creative, or conversion (for a ROAS account, the
+      ROAS decomposition)
    4  Reach and frequency: new people, or the same people more often
    5  Creative concentration
    6  Creative volume: new ads launched per month

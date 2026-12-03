@@ -143,6 +143,31 @@ def get_event_value(row: dict, event_name: str) -> float:
     return get_action(row.get("actions") or [], event_name)
 
 
+# Purchase action types, most complete first. omni_purchase already combines web,
+# app and offline purchases, so the first type present is used alone, never summed.
+PURCHASE_TYPES = [
+    "omni_purchase", "purchase", "offsite_conversion.fb_pixel_purchase",
+    "app_custom_event.fb_mobile_purchase", "onsite_web_purchase", "onsite_web_app_purchase",
+]
+
+
+def purchase_type(rows: list) -> str | None:
+    """The purchase action type that carries value in these rows (first match in PURCHASE_TYPES)."""
+    present = {a.get("action_type") for r in rows or [] for a in (r.get("action_values") or [])
+               if float(a.get("value") or 0) > 0}
+    return next((t for t in PURCHASE_TYPES if t in present), None)
+
+
+def get_purchase_value(row: dict, ptype: str | None) -> float:
+    """Purchase conversion value (revenue Meta attributes) for one row."""
+    return get_action(row.get("action_values"), ptype) if ptype else 0.0
+
+
+def get_purchases(row: dict, ptype: str | None) -> float:
+    """Purchase count for the same action type the value comes from."""
+    return get_action(row.get("actions"), ptype) if ptype else 0.0
+
+
 # Currency metadata
 # (symbol, decimal_places). Decimal places drive the API minor-unit OFFSET
 # (10**decimals), NOT display precision (money always renders whole-number).

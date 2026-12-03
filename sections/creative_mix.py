@@ -4,7 +4,7 @@ Renders account_map["creative_summary"] (built in run.py from every ad that
 delivered, before the material gate).
 """
 from sections._helpers import md_table, fmt_money, fmt_pct, DASH
-from sections._funnel import get_funnel_spec
+from sections._funnel import get_funnel_spec, value_mode
 
 HEADER = "## Creative volume, format mix and freshness"
 FORMATS = ("Video", "Static", "Mixed or unclear")
@@ -81,9 +81,14 @@ def render(account_map: dict) -> str:
                 " / ".join(fmt_money(s["cpa"], currency) if s["cpa"] else DASH for s in s3),
                 " / ".join(fmt_pct(s["ctr"] * 100, 2) if s["ctr"] is not None else DASH for s in s3),
                 " / ".join(fmt_pct(s["share"] * 100, 0) if s["share"] is not None else DASH for s in s3),
+                " / ".join(f"{s['roas']:.2f}" if s.get("roas") else DASH for s in s3),
                 "FLAG" if a["flagged"] else "",
             ])
-        out += [md_table(["Ad", "Format", f"Cost per {label}", "Link CTR", "Share of month spend", ""], rows), ""]
+        heads = ["Ad", "Format", f"Cost per {label}", "Link CTR", "Share of month spend", "ROAS", ""]
+        if not (cs.get("value") and value_mode(account_map)["on"]):
+            heads.pop(5)
+            rows = [r[:5] + r[6:] for r in rows]
+        out += [md_table(heads, rows), ""]
         n = sum(1 for a in fat if a["flagged"])
         out += [f"{n} of {len(fat)} flagged. A flag means cost per {label} rose two months running, with at least 30 "
                 f"{label}s in each month, while the ad kept a steady or rising share of spend.", ""]

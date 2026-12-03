@@ -13,6 +13,7 @@ The code computes the numbers. You write the audit. Never the other way round.
 - **Only numbers from the data.** No estimates, no outside benchmarks. The account is judged against its own history.
 - **Reach does not add.** Never sum it across campaigns or months.
 - **Low volume is a hint.** Fewer than 30 conversions in a comparison is directional only.
+- **Value accounts lead with ROAS.** If "Revenue and ROAS" has numbers, lead with ROAS, revenue and order value. If it says value is not reported, audit on cost per event and say so once.
 - **Blank is not zero.** When a whole breakdown table shows spend and no conversions, Meta does not report that breakdown for those campaigns. A single zero row in a table that has conversions is a real zero.
 
 ## 1. Pick the route
@@ -20,10 +21,9 @@ Ask one question: does the user have a Meta access token with `ads_read`?
 
 | Situation | Route |
 |---|---|
-| Token available, account judged on cost per event | **Engine** (step 2). Deepest. |
+| Token available | **Engine** (step 2). Deepest. Handles cost-per-event and ROAS accounts. |
 | No token, using Claude with Meta's Ads connector | `prompts/prompt_a_cost_per_action.md` or `prompts/prompt_b_roas.md` |
 | No token, CSV exports from Ads Manager | Same prompts, with the export steps in `GUIDE.md` |
-| Account judged on ROAS | Prompt B with the connector or CSV. The engine is cost per event only. |
 
 ## 2. Engine route
 1. `pip install -r requirements.txt`
@@ -43,8 +43,8 @@ Where each check lives in the engine output:
 | Check | Engine section |
 |---|---|
 | 1 Where spend sits | Budget concentration; Sub-noise inventory; Per-track current state |
-| 2 The trend | Account-level lifetime view; Per-objective trailing 12-month MoM; Regime shifts detected |
-| 3 Funnel read | Funnel-efficiency decomposition; CPA movement attribution |
+| 2 The trend | Account-level lifetime view; Revenue and ROAS (ROAS by month, marginal ROAS); Per-objective trailing 12-month MoM; Regime shifts detected |
+| 3 Funnel read | Funnel-efficiency decomposition; CPA movement attribution; Revenue and ROAS (what moved ROAS) |
 | 4 Reach and frequency | Reach and frequency |
 | 5 Creative concentration | Creative concentration and naming-derived mix |
 | 6 Creative volume | Creative volume, format mix and freshness (new ads launched per month) |

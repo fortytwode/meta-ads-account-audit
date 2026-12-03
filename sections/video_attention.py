@@ -6,7 +6,7 @@ These are attention signals, not results, and are only comparable between ads
 inside the same account.
 """
 from sections._helpers import md_table, fmt_money, fmt_pct, fmt_int, DASH
-from sections._funnel import get_funnel_spec
+from sections._funnel import get_funnel_spec, value_mode
 
 HEADER = "## Video hook and hold"
 
@@ -19,17 +19,24 @@ def render(account_map: dict) -> str:
     fs = get_funnel_spec(account_map)
     currency, label = fs.get("currency") or "USD", fs.get("primary_label") or "conversion"
     recent = cs.get("video_recent_months") or []
+    has_value = bool(cs.get("value")) and value_mode(account_map)["on"]
+    headers = ["Ad", "Spend", "Hook rate", "Hold rate", f"{label.capitalize()}s", f"Cost per {label}"]
+    if has_value:
+        headers.append("ROAS")
     rows = []
     for v in video:
         low = " (low volume)" if v["events"] < 30 else ""
-        rows.append([v["name"][:55], fmt_money(v["spend"], currency), fmt_pct(v["hook"] * 100),
-                     fmt_pct(v["hold"] * 100) if v["hold"] is not None else DASH,
-                     fmt_int(v["events"]),
-                     (fmt_money(v["cpa"], currency) + low) if v["cpa"] else DASH])
+        row = [v["name"][:55], fmt_money(v["spend"], currency), fmt_pct(v["hook"] * 100),
+               fmt_pct(v["hold"] * 100) if v["hold"] is not None else DASH,
+               fmt_int(v["events"]),
+               (fmt_money(v["cpa"], currency) + low) if v["cpa"] else DASH]
+        if has_value:
+            row.append(f"{v['roas']:.2f}" if v.get("roas") else DASH)
+        rows.append(row)
     out = [HEADER, "",
            f"Top {len(video)} of {cs.get('video_ads_total', len(video))} video ads by spend, "
            f"{recent[0]} to {recent[-1]}." if recent else "", "",
-           md_table(["Ad", "Spend", "Hook rate", "Hold rate", f"{label.capitalize()}s", f"Cost per {label}"], rows), "",
+           md_table(headers, rows), "",
            "Hook rate is 3-second plays divided by impressions. Hold rate is ThruPlays divided by 3-second plays. "
            "A ThruPlay is 15 seconds or the full video, so short videos score higher on hold: compare videos of "
            "similar length. Autoplay inflates 3-second plays on some placements, so compare ads with each other, "

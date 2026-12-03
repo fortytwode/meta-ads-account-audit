@@ -6,7 +6,7 @@ function, no I/O: the sections only render what this returns.
 """
 from collections import defaultdict
 
-from _shared import get_action, get_event_value
+from _shared import get_action, get_event_value, get_purchase_value, get_purchases, purchase_type
 
 VIDEO_SHARE = 0.05   # 3-second plays on at least 5% of impressions -> Video
 LOW_VOLUME = 30      # fewer conversions than this in a comparison = directional only
@@ -46,6 +46,7 @@ def _months_between(a: str, b: str) -> int:
 
 
 def build(per_ad_monthly: list[dict], ads_meta: list[dict], primary_event: str | None) -> dict:
+    ptype = purchase_type(per_ad_monthly)
     created = {a.get("id"): (a.get("created_time") or "")[:7] for a in ads_meta if a.get("id")}
     ads: dict = {}
     for r in per_ad_monthly:
@@ -61,6 +62,8 @@ def build(per_ad_monthly: list[dict], ads_meta: list[dict], primary_event: str |
         m["thruplays"] += _thruplays(r)
         if primary_event:
             m["events"] += get_event_value(r, primary_event)
+        m["value"] += get_purchase_value(r, ptype)
+        m["purchases"] += get_purchases(r, ptype)
 
     seen = sorted({mo for a in ads.values() for mo in a["m"]})
     if not seen:
@@ -128,6 +131,7 @@ def build(per_ad_monthly: list[dict], ads_meta: list[dict], primary_event: str |
                 "ctr": m["clicks"] / m["impressions"] if m["impressions"] else None,
                 "events": m["events"],
                 "cpa": m["spend"] / m["events"] if m["events"] else None,
+                "roas": m["value"] / m["spend"] if m["spend"] and m["value"] else None,
             })
         cpas = [s["cpa"] for s in series]
         flagged = (
@@ -157,11 +161,45 @@ def build(per_ad_monthly: list[dict], ads_meta: list[dict], primary_event: str |
             "hold": t["thruplays"] / t["plays_3s"] if t["plays_3s"] else None,
             "events": t["events"],
             "cpa": t["spend"] / t["events"] if t["events"] else None,
+            "purchases": t["purchases"],
+            "roas": t["value"] / t["spend"] if t["value"] else None,
         })
     video.sort(key=lambda v: -v["spend"])
 
+    # Value view over the latest three months: who holds the spend vs who earns the revenue.
+    value = None
+    if ptype:
+        tot = []
+        for a in ads.values():
+            s = sum((a["m"].get(mo) or {}).get("spend", 0) for mo in recent)
+            v = sum((a["m"].get(mo) or {}).get("value", 0) for mo in recent)
+            pu = sum((a["m"].get(mo) or {}).get("purchases", 0) for mo in recent)
+            if s > 0:
+                tot.append({"name": a["name"], "format": a["format"], "spend": s, "value": v, "purchases": pu})
+        tot.sort(key=lambda x: -x["spend"])
+        S, V = sum(x["spend"] for x in tot), sum(x["value"] for x in tot)
+        n = len(tot)
+        if n >= 100:
+            tiers = [("Top 1%", max(1, n // 100)), ("Top 5%", max(1, n // 20)), ("Top 10%", max(1, n // 10))]
+        else:
+            tiers = [(f"Top {k}", k) for k in (1, 5, 10) if k <= n]
+        conc = [{"tier": name, "ads": k,
+                 "spend_share": sum(x["spend"] for x in tot[:k]) / S if S else None,
+                 "value_share": sum(x["value"] for x in tot[:k]) / V if V else None} for name, k in tiers]
+        by_format = {}
+        for f in FORMATS:
+            fs_, fv = sum(x["spend"] for x in tot if x["format"] == f), sum(x["value"] for x in tot if x["format"] == f)
+            by_format[f] = {"spend": round(fs_, 2), "value": round(fv, 2)}
+        account_roas = V / S if S else None
+        # Spend traps: real spend, ROAS under half the account's, enough purchases to trust or none at all.
+        traps = [dict(x, roas=x["value"] / x["spend"]) for x in tot[:30]
+                 if account_roas and x["spend"] >= 0.02 * S and x["value"] / x["spend"] < account_roas * 0.5]
+        value = {"purchase_type": ptype, "months": recent, "ads": n, "spend": round(S, 2), "value": round(V, 2),
+                 "concentration": conc, "by_format": by_format, "spend_traps": traps[:8]}
+
     return {
         "months": months,
+        "value": value,
         "ads": len(ads),
         "ads_with_creation_date": sum(1 for i in ads if created.get(i)),
         "launched_before_window": before_window,

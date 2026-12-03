@@ -164,3 +164,54 @@ def test_fatigue_ignores_ads_not_running_now_and_gap_months_exist():
     cs = creative_summary.build(rows, [{"id": "gap", "created_time": "2026-04-10T00:00:00"}], EVENT)
     assert cs["months"] == ["2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06"]
     assert cs["fatigue"] == []          # "old" stopped in March, so it is not fatiguing in June
+
+
+def _value_month(month, spend, value, purchases, clicks, impressions):
+    return {"month": month, "spend": spend, "impressions": impressions, "inline_link_clicks": clicks,
+            "actions": [{"action_type": "omni_purchase", "value": purchases},
+                        {"action_type": "purchase", "value": purchases}],
+            "action_values": [{"action_type": "omni_purchase", "value": value},
+                              {"action_type": "purchase", "value": value}]}
+
+
+def test_roas_section_math_and_no_double_count():
+    from sections import roas
+    monthly = [_value_month("2026-08", 1000, 3000, 50, 2000, 100000),    # ROAS 3.00, AOV 60
+               _value_month("2026-09", 2000, 4000, 80, 4000, 200000)]    # ROAS 2.00, AOV 50, marginal 1.00
+    am = {"account_meta": {"currency": "USD"}, "data": {"insights_lifetime_monthly": monthly}}
+    r = roas.render(am)
+    assert "| 2026-08 | $1,000 | $3,000 | 3.00 | 50 | $60 |" in r      # omni_purchase used alone, not added to purchase
+    assert "| 2026-09 | $2,000 | $4,000 | 2.00 | 80 | $50 | 1.00 |" in r
+    assert "largest was **Conversion rate (purchases / link clicks)** (it hurt)" in r
+    assert "—" not in r
+
+
+def test_roas_section_without_value_says_so():
+    from sections import roas
+    am = {"account_meta": {}, "data": {"insights_lifetime_monthly": [{"month": "2026-08", "spend": 100}]}}
+    assert "audited on cost" in roas.render(am)
+
+
+def test_value_concentration_and_spend_traps():
+    def row(ad, spend, value, purchases):
+        r = ad_row(ad, "2026-10", spend, 100000, 1000, purchases)
+        r["actions"] = [{"action_type": "purchase", "value": purchases}]
+        r["action_values"] = [{"action_type": "purchase", "value": value}]
+        return r
+    cs = creative_summary.build([row("big", 1000, 500, 40), row("good", 500, 2500, 50), row("ok", 500, 2000, 40)], [], EVENT)
+    v = cs["value"]
+    assert v["purchase_type"] == "purchase" and v["spend"] == 2000 and v["value"] == 5000
+    top1 = v["concentration"][0]
+    assert top1["tier"] == "Top 1" and round(top1["spend_share"], 2) == 0.50 and round(top1["value_share"], 2) == 0.10
+    assert [t["name"] for t in v["spend_traps"]] == ["ad big"]       # ROAS 0.5 vs account 2.5
+
+
+def test_stray_value_does_not_make_a_roas_account():
+    from sections import roas
+    from sections._funnel import value_mode
+    monthly = [_value_month("2026-08", 1000, 0, 20, 2000, 100000), _value_month("2026-09", 2000, 62, 30, 4000, 200000)]
+    monthly[0]["action_values"] = []
+    am = {"account_meta": {"currency": "USD"}, "data": {"insights_lifetime_monthly": monthly}}
+    assert value_mode(am)["on"] is False
+    r = roas.render(am)
+    assert "too little to audit on ROAS" in r and "ROAS by month" not in r

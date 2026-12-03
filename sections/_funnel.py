@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from _shared import currency_symbol, currency_offset, get_action  # noqa: E402
+from _shared import currency_symbol, currency_offset, get_action, purchase_type, get_purchase_value  # noqa: E402
 
 # Cheap-to-expensive known conversion-event hierarchy. Lower index = cheaper/earlier
 # in the funnel. Events not listed (custom OTHER events) get no rank and graduation /
@@ -94,3 +94,23 @@ def funnel_spec(account_map: dict) -> dict:
 def get_funnel_spec(account_map: dict) -> dict:
     """Persisted spec if present (fresh pulls), else compute it (cached maps)."""
     return account_map.get("funnel_spec") or funnel_spec(account_map)
+
+
+def value_mode(account_map: dict) -> dict:
+    """Is purchase value reported well enough to audit this account on ROAS?
+
+    Looks at the latest six months with spend. A few stray dollars of value (a
+    test event, one campaign sending value) must not turn a cost-per-event
+    account into a ROAS one, so value has to be at least 10% of spend and show
+    up in at least two months.
+    """
+    monthly = sorted((account_map.get("data") or {}).get("insights_lifetime_monthly") or [],
+                     key=lambda r: r.get("month") or "")
+    recent = [r for r in monthly if float(r.get("spend") or 0) > 0][-6:]
+    ptype = purchase_type(recent)
+    spend = sum(float(r.get("spend") or 0) for r in recent)
+    value = sum(get_purchase_value(r, ptype) for r in recent)
+    months_with_value = sum(1 for r in recent if get_purchase_value(r, ptype) > 0)
+    on = bool(ptype and spend and value >= 0.10 * spend and months_with_value >= 2)
+    return {"on": on, "purchase_type": ptype, "spend": spend, "value": value,
+            "months": len(recent), "months_with_value": months_with_value}

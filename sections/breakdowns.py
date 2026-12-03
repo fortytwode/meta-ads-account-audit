@@ -7,8 +7,8 @@ so a breakdown with spend and no conversions is called out, never read as zero.
 from collections import defaultdict
 
 from sections._helpers import md_table, fmt_money, fmt_pct, fmt_int, DASH
-from sections._funnel import get_funnel_spec
-from _shared import get_event_value
+from sections._funnel import get_funnel_spec, value_mode
+from _shared import get_event_value, get_purchase_value, purchase_type
 
 LOW_VOLUME = 30
 BLOCKS = [
@@ -27,8 +27,9 @@ def _f(v):
         return 0.0
 
 
-def _table(rows, keys, title, event, label, currency, account_events=0) -> str:
+def _table(rows, keys, title, event, label, currency, account_events=0, show_value=False) -> str:
     agg: dict = defaultdict(lambda: defaultdict(float))
+    ptype = purchase_type(rows) if show_value else None
     for r in rows:
         k = " / ".join(str(r.get(x) or "unknown") for x in keys)
         a = agg[k]
@@ -36,6 +37,7 @@ def _table(rows, keys, title, event, label, currency, account_events=0) -> str:
         a["impressions"] += _f(r.get("impressions"))
         a["clicks"] += _f(r.get("inline_link_clicks"))
         a["events"] += get_event_value(r, event) if event else 0
+        a["value"] += get_purchase_value(r, ptype)
     total = sum(a["spend"] for a in agg.values())
     events = sum(a["events"] for a in agg.values())
     if not total:
@@ -53,12 +55,16 @@ def _table(rows, keys, title, event, label, currency, account_events=0) -> str:
         cpa = fmt_money(a["spend"] / a["events"], currency) if a["events"] else DASH
         if events and 0 < a["events"] < LOW_VOLUME:
             cpa += " (low volume)"
-        table.append([name, fmt_money(a["spend"], currency), fmt_pct(a["spend"] / total * 100, 0),
-                      fmt_pct(a["clicks"] / a["impressions"] * 100, 2) if a["impressions"] else DASH,
-                      fmt_int(a["events"]) if events else DASH, cpa if events else DASH])
-    out = [f"### {title}", "",
-           md_table([title, "Spend", "Share of spend", "Link CTR", f"{label.capitalize()}s", f"Cost per {label}"],
-                    table), ""]
+        row = [name, fmt_money(a["spend"], currency), fmt_pct(a["spend"] / total * 100, 0),
+               fmt_pct(a["clicks"] / a["impressions"] * 100, 2) if a["impressions"] else DASH,
+               fmt_int(a["events"]) if events else DASH, cpa if events else DASH]
+        if ptype:
+            row.append(f"{a['value'] / a['spend']:.2f}" if a["spend"] and a["value"] else DASH)
+        table.append(row)
+    headers = [title, "Spend", "Share of spend", "Link CTR", f"{label.capitalize()}s", f"Cost per {label}"]
+    if ptype:
+        headers.append("ROAS")
+    out = [f"### {title}", "", md_table(headers, table), ""]
     if not event:
         out += ["No conversion event was detected for this account, so only spend and CTR are shown.", ""]
     elif not events and account_events:
@@ -80,6 +86,7 @@ def render_block(account_map: dict, header: str, parts) -> str:
     fs = get_funnel_spec(account_map)
     event, currency = fs.get("primary_event"), fs.get("currency") or "USD"
     label = fs.get("primary_label") or "conversion"
+    show_value = value_mode(account_map)["on"]
     out = [header, ""]
     months = sorted({r.get("month") for v in data.values() if isinstance(v, list) for r in v if r.get("month")})
     if months:
@@ -96,7 +103,7 @@ def render_block(account_map: dict, header: str, parts) -> str:
             acct = ((account_map.get("data") or {}).get("reach_monthly") or {})
             acct_rows = acct.get("account") or [] if isinstance(acct, dict) else []
             account_events = sum(get_event_value(r, event) for r in acct_rows if r.get("month") in mset) if event else 0
-            out += [_table(v, keys, title, event, label, currency, account_events)]
+            out += [_table(v, keys, title, event, label, currency, account_events, show_value)]
     return "\n".join(out) + "\n"
 
 
