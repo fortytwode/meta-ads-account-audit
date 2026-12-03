@@ -15,7 +15,7 @@ from pathlib import Path
 # Make this dir importable when run as script
 sys.path.insert(0, str(Path(__file__).parent))
 
-from _shared import load_credentials  # noqa: E402
+from _shared import load_credentials, scrub  # noqa: E402
 import pull_data  # noqa: E402
 import auto_detect  # noqa: E402
 import anomaly_detector  # noqa: E402
@@ -114,16 +114,16 @@ def run_phase_1(client_id: str) -> Path:
     try:
         reach_monthly = pull_data.pull_reach_monthly(ad_account_id, token, months=6)
     except Exception as e:  # noqa: BLE001
-        logger.warning("reach pull failed: %s", e)
-        reach_monthly = {"error": str(e)[:300]}
+        logger.warning("reach pull failed: %s", scrub(e))
+        reach_monthly = {"error": scrub(e)[:300]}
     breakdowns = {}
     for name, spec in pull_data.BREAKDOWNS.items():
         logger.info("[+] breakdown: %s (3mo)", name)
         try:
             breakdowns[name] = pull_data.pull_breakdown_monthly(ad_account_id, token, spec, months=3)
         except Exception as e:  # noqa: BLE001
-            logger.warning("breakdown %s failed: %s", name, e)
-            breakdowns[name] = {"error": str(e)[:300]}
+            logger.warning("breakdown %s failed: %s", name, scrub(e))
+            breakdowns[name] = {"error": scrub(e)[:300]}
     # Material gate: keep only ads that matter, to bound stored size on large accounts.
     # An ad is material if its 12mo spend is >= 0.5% of account spend; cap at top 300 by spend.
     from collections import defaultdict as _dd
@@ -172,9 +172,10 @@ def run_phase_1(client_id: str) -> Path:
     logger.info("  -> %s", velocity_threshold)
 
     logger.info("Summarizing creative volume, format mix, freshness and video attention")
-    creative_summary_data = creative_summary.build(
-        per_ad_monthly_full, ads_meta, primary["primary_event"] if primary else None
-    )
+    # Same event every other section reads: the first track that has a known one.
+    summary_event = next((o["primary_event"] for o in objectives if o.get("primary_event")), None)
+    creative_summary_data = creative_summary.build(per_ad_monthly_full, ads_meta, summary_event)
+    creative_summary_data["failed_months"] = sorted(set(pull_data.FAILED_AD_MONTHS))
 
     window = auto_detect.derive_window(
         audit_date,

@@ -58,7 +58,7 @@ python assemble.py myapp      # writes output/audit_myapp_<date>.md
 Keep your token in `.env`. Never paste it into a chat.
 
 ### What the engine adds over a CSV
-- Real ad creation dates, so launch counts and freshness are exact.
+- Ad creation dates from Meta, so launch counts and freshness do not depend on your date range. A duplicated ad counts as new.
 - Account-wide reach, deduplicated by Meta.
 - Up to 36 months of history, with change-point and anomaly detection.
 - Account structure over time, from daily delivery rows, not names.

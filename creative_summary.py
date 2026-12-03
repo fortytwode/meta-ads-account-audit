@@ -62,9 +62,15 @@ def build(per_ad_monthly: list[dict], ads_meta: list[dict], primary_event: str |
         if primary_event:
             m["events"] += get_event_value(r, primary_event)
 
-    months = sorted({mo for a in ads.values() for mo in a["m"]})
-    if not months:
+    seen = sorted({mo for a in ads.values() for mo in a["m"]})
+    if not seen:
         return {"months": [], "ads": 0}
+    # Continuous range, so a fully paused month still shows up (with zeros).
+    months, cur = [], seen[0]
+    while cur <= seen[-1]:
+        months.append(cur)
+        y, m = int(cur[:4]), int(cur[5:7])
+        cur = f"{y + (m == 12)}-{(m % 12) + 1:02d}"
     first_month = months[0]
 
     for ad_id, a in ads.items():
@@ -107,11 +113,13 @@ def build(per_ad_monthly: list[dict], ads_meta: list[dict], primary_event: str |
     month_spend = {mo: sum(spend_fmt[mo].values()) for mo in months}
     ranked = sorted(ads.values(), key=lambda a: -a["total"].get("spend", 0))
 
-    # Fatigue: top spenders with at least three months of delivery.
+    # Fatigue: top spenders that delivered in each of the latest three months.
     fatigue = []
-    for a in [x for x in ranked if len(x["m"]) >= 3][:10]:
+    last3_months = months[-3:]
+    eligible = [x for x in ranked if len(months) >= 3 and all(mo in x["m"] for mo in last3_months)]
+    for a in eligible[:10]:
         series = []
-        for mo in sorted(a["m"]):
+        for mo in last3_months:
             m = a["m"][mo]
             series.append({
                 "month": mo,
@@ -121,13 +129,12 @@ def build(per_ad_monthly: list[dict], ads_meta: list[dict], primary_event: str |
                 "events": m["events"],
                 "cpa": m["spend"] / m["events"] if m["events"] else None,
             })
-        last3 = series[-3:]
-        cpas = [s["cpa"] for s in last3]
+        cpas = [s["cpa"] for s in series]
         flagged = (
             all(c is not None for c in cpas) and cpas[0] < cpas[1] < cpas[2]
-            and all(s["events"] >= LOW_VOLUME for s in last3)
-            and last3[0]["share"] is not None and last3[2]["share"] is not None
-            and last3[2]["share"] >= last3[0]["share"] * 0.9
+            and all(s["events"] >= LOW_VOLUME for s in series)
+            and series[0]["share"] is not None and series[2]["share"] is not None
+            and series[2]["share"] >= series[0]["share"] * 0.9
         )
         fatigue.append({"name": a["name"], "format": a["format"], "series": series, "flagged": flagged})
 
@@ -164,6 +171,7 @@ def build(per_ad_monthly: list[dict], ads_meta: list[dict], primary_event: str |
         "spend_by_format": {mo: {f: round(v, 2) for f, v in d.items()} for mo, d in spend_fmt.items()},
         "cohorts": {mo: {k: round(v, 2) for k, v in d.items()} for mo, d in cohorts.items()},
         "fatigue": fatigue,
+        "fatigue_months": last3_months,
         "video_recent_months": recent,
         "video": video[:15],
         "video_ads_total": len(video),

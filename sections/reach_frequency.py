@@ -32,25 +32,37 @@ def _row(r, event, currency):
     ]
 
 
+def _base_month(acct):
+    """Earliest month with material spend: at least half the median month."""
+    spends = sorted(_f(r.get("spend")) for r in acct)
+    median = spends[len(spends) // 2]
+    for r in acct[:-1]:
+        if _f(r.get("spend")) >= median * 0.5 and _f(r.get("reach")) and _f(r.get("frequency")) and _f(r.get("cpm")):
+            return r
+    return None
+
+
 def _read(first, last, currency) -> str:
+    import math
     s0, s1 = _f(first.get("spend")), _f(last.get("spend"))
-    r0, r1 = _f(first.get("reach")), _f(last.get("reach"))
-    f0, f1 = _f(first.get("frequency")), _f(last.get("frequency"))
-    c0, c1 = _f(first.get("cpm")), _f(last.get("cpm"))
-    if not (s0 and r0 and f0):
-        return "Not enough data in the first month to compare."
-    ds, dr = (s1 - s0) / s0, (r1 - r0) / r0
+    parts = {"reach": (_f(first.get("reach")), _f(last.get("reach"))),
+             "frequency": (_f(first.get("frequency")), _f(last.get("frequency"))),
+             "CPM": (_f(first.get("cpm")), _f(last.get("cpm")))}
+    if not s0 or not s1 or any(not a or not b for a, b in parts.values()):
+        return "Not enough data to compare."
     head = (f"From {first['month']} to {last['month']}: spend {fmt_pct_delta(s0, s1)}, "
-            f"reach {fmt_pct_delta(r0, r1)}, frequency {f0:.2f} to {f1:.2f}, "
-            f"CPM {fmt_money(c0, currency)} to {fmt_money(c1, currency)}.")
-    if ds >= 0.10 and f1 >= f0 * 1.15 and dr < ds * 0.5:
-        return head + (" Reach grew much less than spend while frequency rose: more of the added spend went to "
-                       "repeat exposure, and to a higher CPM where that rose, than to new people.")
-    if ds >= 0.10 and dr >= ds * 0.8:
-        return head + " Reach grew roughly in line with spend: the added spend mostly reached new people."
-    if ds <= -0.10:
-        return head + " Spend fell over the window, so this is not a scaling read."
-    return head + " No clear shift between new people and repeat exposure."
+            f"reach {fmt_pct_delta(*parts['reach'])}, "
+            f"frequency {parts['frequency'][0]:.2f} to {parts['frequency'][1]:.2f}, "
+            f"CPM {fmt_money(parts['CPM'][0], currency)} to {fmt_money(parts['CPM'][1], currency)}.")
+    # spend = reach x frequency x CPM / 1000, so the three log changes add up to the spend change.
+    moves = {k: math.log(b / a) for k, (a, b) in parts.items()}
+    if abs(math.log(s1 / s0)) < 0.10:
+        return head + " Spend was roughly flat, so this is not a scaling read."
+    biggest = max(moves, key=lambda k: abs(moves[k]))
+    meaning = {"reach": "the number of people reached", "frequency": "how often the same people saw ads",
+               "CPM": "the cost of impressions, not audience size or repetition"}[biggest]
+    direction = "rose" if s1 > s0 else "fell"
+    return head + f" Spend {direction}, and the largest of the three moves behind it was {biggest}: {meaning}."
 
 
 def render(account_map: dict) -> str:
@@ -68,9 +80,10 @@ def render(account_map: dict) -> str:
            "campaigns or months, so nothing below is a sum.", "",
            md_table(["Month", "Spend", "Reach", "Frequency", "CPM", f"Cost per {label}"],
                     [_row(r, event, currency) for r in acct]), ""]
-    # Compare the first month with real spend against the latest one.
-    if len(acct) >= 2:
-        out += [f"**Read:** {_read(acct[0], acct[-1], currency)}", ""]
+    # Compare the earliest month with material spend against the latest one.
+    base = _base_month(acct) if len(acct) >= 2 else None
+    if base:
+        out += [f"**Read:** {_read(base, acct[-1], currency)}", ""]
 
     camp = data.get("campaign") or []
     last_month = acct[-1]["month"]

@@ -42,9 +42,11 @@ def fmt_money(amount, currency: str = "USD") -> str:
     except (TypeError, ValueError):
         return DASH
     sym = currency_symbol(currency)
+    # Whole units read best, but a sub-10 cost per event needs its decimals.
+    digits = 2 if 0 < abs(v) < 10 else 0
     if sym:
-        return f"{sym}{v:,.0f}"
-    return f"{v:,.0f} {currency}"
+        return f"{sym}{v:,.{digits}f}"
+    return f"{v:,.{digits}f} {currency}"
 
 
 def fmt_int(n) -> str:

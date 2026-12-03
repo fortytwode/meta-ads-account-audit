@@ -4,6 +4,7 @@ Loads credentials, paginates Meta API responses, extracts named actions/conversi
 No business logic here.
 """
 import os
+import re
 import time
 import logging
 from datetime import date, datetime, timedelta
@@ -41,8 +42,21 @@ def load_credentials(client_id: str | None = None) -> tuple[str, str]:
     return token, ad_account_id
 
 
+# Meta signals throttling with HTTP 400 and one of these error codes: wait and retry.
+TRANSIENT_CODES = {1, 2, 4, 17, 32, 341, 613, 80000, 80001, 80002, 80003, 80004, 80005, 80006, 80008, 80009, 80014}
+
+
+def scrub(text) -> str:
+    """Remove any access token from text before it is logged, stored or raised."""
+    return re.sub(r"access_token=[^&\s'\"]+", "access_token=***", str(text))
+
+
 def paginate(url: str, params: dict, max_pages: int = 50, timeout: int = 60) -> list[dict]:
-    """Paginate a Meta API endpoint with retry/backoff. Returns flat list of results."""
+    """Paginate a Meta API endpoint with bounded retry/backoff. Returns flat list of results.
+
+    Errors raised from here never contain the request URL, because the URL carries
+    the access token.
+    """
     out: list[dict] = []
     pages = 0
     backoff = 1
@@ -50,39 +64,46 @@ def paginate(url: str, params: dict, max_pages: int = 50, timeout: int = 60) -> 
     while url and pages < max_pages:
         try:
             r = requests.get(url, params=params, timeout=timeout)
-            if r.status_code == 429 or (500 <= r.status_code < 600):
-                failures += 1
-                if failures > MAX_RETRIES:
-                    raise RuntimeError(f"Meta API kept returning {r.status_code}; gave up after {MAX_RETRIES} retries")
-                logger.warning("Meta API %s, retrying in %ds", r.status_code, backoff)
-                time.sleep(backoff)
-                backoff = min(backoff * 2, 16)
-                continue
-            if r.status_code == 400:
-                # A 400 is a request Meta will never accept (bad field, no permission):
-                # surface Meta's own message instead of retrying.
-                try:
-                    msg = r.json().get("error", {}).get("message", "")
-                except ValueError:
-                    msg = ""
-                raise RuntimeError(f"Meta API rejected the request (400). {msg}")
-            r.raise_for_status()
         except requests.exceptions.RequestException as e:
             failures += 1
             if failures > MAX_RETRIES:
-                raise
-            logger.warning(
-                "Request error (%s), retrying in %ds",
-                e.__class__.__name__,
-                backoff,
-            )
+                raise RuntimeError(
+                    f"Could not reach Meta after {MAX_RETRIES} retries ({e.__class__.__name__})"
+                ) from None
+            logger.warning("Request error (%s), retrying in %ds", e.__class__.__name__, backoff)
             time.sleep(backoff)
+            backoff = min(backoff * 2, 16)
+            continue
+        if r.status_code != 200:
+            try:
+                err = r.json().get("error", {}) or {}
+            except ValueError:
+                err = {}
+            transient = (
+                r.status_code == 429 or r.status_code >= 500
+                or err.get("is_transient") or err.get("code") in TRANSIENT_CODES
+            )
+            if not transient:
+                raise RuntimeError(
+                    f"Meta API rejected the request ({r.status_code}, code {err.get('code')}): "
+                    f"{scrub(err.get('message') or 'no message')}"
+                )
+            failures += 1
+            if failures > MAX_RETRIES:
+                raise RuntimeError(
+                    f"Meta API kept failing ({r.status_code}, code {err.get('code')}); "
+                    f"gave up after {MAX_RETRIES} retries"
+                )
+            # Throttling (400 with a rate-limit code) needs a longer wait than a 5xx blip.
+            wait = backoff * 4 if r.status_code == 400 else backoff
+            logger.warning("Meta API %s (code %s), retrying in %ds", r.status_code, err.get("code"), wait)
+            time.sleep(wait)
             backoff = min(backoff * 2, 16)
             continue
         failures = 0
         data = r.json()
         if "error" in data:
-            raise RuntimeError(f"Meta API error: {data['error']}")
+            raise RuntimeError(f"Meta API error: {scrub(data['error'])}")
         out.extend(data.get("data", []))
         url = data.get("paging", {}).get("next")
         params = None  # Meta returns next URL with params already embedded

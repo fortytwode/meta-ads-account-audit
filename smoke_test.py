@@ -43,7 +43,9 @@ def check_em_dashes(text: str) -> int:
 
 
 def smoke(client_id: str) -> bool:
-    audit_files = sorted(OUTPUT.glob(f"audit_{client_id}_*.md"), reverse=True)
+    audit_files = sorted(
+        (p for p in OUTPUT.glob(f"audit_{client_id}_*.md") if not p.stem.endswith("_final")), reverse=True
+    )
     if not audit_files:
         print(f"  FAIL: no audit_{client_id}_*.md found in {OUTPUT}")
         return False

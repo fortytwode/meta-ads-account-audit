@@ -18,6 +18,9 @@ from _shared import (
 
 logger = logging.getLogger(__name__)
 
+# Months whose per-ad pull failed, so the audit can say the month is missing.
+FAILED_AD_MONTHS: list[str] = []
+
 
 def pull_account_meta(ad_account_id: str, token: str) -> dict:
     """Account-level metadata: currency, timezone, name."""
@@ -263,6 +266,7 @@ def pull_per_ad_monthly(ad_account_id: str, token: str, months: int = 12) -> lis
                 e.__class__.__name__,
             )
             rows = []
+            FAILED_AD_MONTHS.append(ms.isoformat()[:7])
         for r in rows:
             r["month"] = ms.isoformat()
         out.extend(rows)

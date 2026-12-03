@@ -35,7 +35,7 @@ def render(account_map: dict) -> str:
     rows = [[mo] + [cs["launches"][mo][f] for f in FORMATS] + [sum(cs["launches"][mo].values())] for mo in months]
     out += [md_table(["Month", "Video", "Static", "Mixed or unclear", "Total new"], rows), ""]
     known = cs.get("ads_with_creation_date", 0)
-    note = f"Launch month is the ad's creation date ({known} of {cs.get('ads', 0)} ads have one)."
+    note = f"Launch month is the ad's creation date in Meta ({known} of {cs.get('ads', 0)} ads have one). A duplicated ad gets a new date, so it counts as new."
     if cs.get("launched_before_window"):
         note += (f" {cs['launched_before_window']} ads were created before {months[0]}, or have no creation date and "
                  "were already running in the first month, so they are not counted as launches.")
@@ -69,21 +69,27 @@ def render(account_map: dict) -> str:
 
     # (e) fatigue
     fat = cs.get("fatigue") or []
+    fm = " / ".join(cs.get("fatigue_months") or [])
     if fat:
-        out += ["### Creative fatigue (top spenders with 3+ months of delivery)", ""]
+        out += [f"### Creative fatigue ({fm})", "",
+                "The highest-spend ads that delivered in each of the latest three months.", ""]
         rows = []
         for a in fat:
-            last3 = a["series"][-3:]
+            s3 = a["series"]
             rows.append([
                 a["name"][:55], a["format"],
-                " / ".join(fmt_money(s["cpa"], currency) if s["cpa"] else DASH for s in last3),
-                " / ".join(fmt_pct(s["ctr"] * 100, 2) if s["ctr"] is not None else DASH for s in last3),
-                " / ".join(fmt_pct(s["share"] * 100, 0) if s["share"] is not None else DASH for s in last3),
+                " / ".join(fmt_money(s["cpa"], currency) if s["cpa"] else DASH for s in s3),
+                " / ".join(fmt_pct(s["ctr"] * 100, 2) if s["ctr"] is not None else DASH for s in s3),
+                " / ".join(fmt_pct(s["share"] * 100, 0) if s["share"] is not None else DASH for s in s3),
                 "FLAG" if a["flagged"] else "",
             ])
-        out += [md_table(["Ad", "Format", f"Cost per {label}, last 3 months", "Link CTR, last 3 months",
-                          "Share of month spend", ""], rows), ""]
+        out += [md_table(["Ad", "Format", f"Cost per {label}", "Link CTR", "Share of month spend", ""], rows), ""]
         n = sum(1 for a in fat if a["flagged"])
         out += [f"{n} of {len(fat)} flagged. A flag means cost per {label} rose two months running, with at least 30 "
                 f"{label}s in each month, while the ad kept a steady or rising share of spend.", ""]
+    elif fm:
+        out += [f"### Creative fatigue ({fm})", "", "No ad delivered in all three of the latest months.", ""]
+    if cs.get("failed_months"):
+        out += [f"**Missing data:** the per-ad pull failed for {', '.join(cs['failed_months'])}. Those months are "
+                "understated in every table above.", ""]
     return "\n".join(out) + "\n"

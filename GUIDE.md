@@ -92,7 +92,7 @@ The model works through the numbers with its own code. Allow a few minutes on a 
 This repository is also a Python audit engine. It reads your account through Meta's Marketing API with your own read-only token, computes every number in code, and writes the audit data. Claude then turns that into the 15-check audit. Use this route if you are comfortable with a terminal, or have Claude Code do the steps for you.
 
 It goes further than Way 1 and Way 2:
-- real ad creation dates, so launch counts and freshness are exact
+- ad creation dates from Meta, so launch counts and freshness do not depend on your date range
 - account-wide reach, deduplicated by Meta
 - up to 36 months of history, with change-point detection
 - account structure over time, from daily delivery

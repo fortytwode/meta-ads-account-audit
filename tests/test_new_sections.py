@@ -87,7 +87,7 @@ def test_video_rates():
 def test_sections_render_and_caveats():
     am, _ = account()
     r = reach_frequency.render(am)
-    assert "repeat exposure" in r and "cannot be added" in r
+    assert "largest of the three moves behind it was frequency" in r and "cannot be added" in r
     c = creative_mix.render(am)
     assert "New ads launched per month" in c and "FLAG" in c and "Mixed (spend)" in c
     v = video_attention.render(am)
@@ -95,7 +95,9 @@ def test_sections_render_and_caveats():
     b = breakdowns.render(am)
     assert "(low volume)" in b                       # 3 trials
     assert "Not available: not permitted" in b       # country failed, others still render
-    assert "This is not zero results." in b          # device and platform have spend, no conversions
+    assert "This is not zero results." in b          # device has spend, no trials, account has 77
+    assert "40 of the account's" not in b            # age/gender reports 43 of 77 -> partial caveat instead
+    assert "43 of the account's 77 trials" in b
     assert "—" not in (r + c + v + b)
 
 
@@ -103,3 +105,62 @@ def test_missing_data_does_not_crash():
     am = {"account_meta": {}, "data": {}, "funnel_spec": {}}
     for mod in (reach_frequency, creative_mix, video_attention, breakdowns):
         assert mod.render(am).startswith("## ")
+
+
+def test_errors_never_carry_the_token(monkeypatch):
+    import requests
+    import _shared
+
+    class Resp:
+        status_code = 403
+        def json(self):
+            return {"error": {"code": 200, "message": "no permission access_token=SECRET123"}}
+
+    monkeypatch.setattr(_shared.requests, "get", lambda *a, **k: Resp())
+    try:
+        _shared.paginate("https://graph.facebook.com/x", {"access_token": "SECRET123"})
+    except RuntimeError as e:
+        assert "SECRET123" not in str(e) and "403" in str(e)
+    else:
+        raise AssertionError("expected an error")
+
+    def boom(*a, **k):
+        raise requests.exceptions.ConnectionError("https://graph.facebook.com/x?access_token=SECRET123")
+    monkeypatch.setattr(_shared.requests, "get", boom)
+    monkeypatch.setattr(_shared.time, "sleep", lambda s: None)
+    try:
+        _shared.paginate("https://graph.facebook.com/x", {"access_token": "SECRET123"})
+    except RuntimeError as e:
+        assert "SECRET123" not in str(e)
+    else:
+        raise AssertionError("expected an error")
+
+
+def test_rate_limit_400_is_retried(monkeypatch):
+    import _shared
+    calls = []
+
+    class Throttled:
+        status_code = 400
+        def json(self):
+            return {"error": {"code": 17, "message": "User request limit reached"}}
+
+    class Ok:
+        status_code = 200
+        def json(self):
+            return {"data": [{"a": 1}]}
+
+    def get(*a, **k):
+        calls.append(1)
+        return Throttled() if len(calls) < 3 else Ok()
+    monkeypatch.setattr(_shared.requests, "get", get)
+    monkeypatch.setattr(_shared.time, "sleep", lambda s: None)
+    assert _shared.paginate("u", {}) == [{"a": 1}] and len(calls) == 3
+
+
+def test_fatigue_ignores_ads_not_running_now_and_gap_months_exist():
+    rows = [ad_row("old", mo, 1000, 100000, 1000, t) for mo, t in (("2026-01", 50), ("2026-02", 40), ("2026-03", 32))]
+    rows += [ad_row("new", "2026-06", 500, 50000, 500, 30)]
+    cs = creative_summary.build(rows, [{"id": "gap", "created_time": "2026-04-10T00:00:00"}], EVENT)
+    assert cs["months"] == ["2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06"]
+    assert cs["fatigue"] == []          # "old" stopped in March, so it is not fatiguing in June

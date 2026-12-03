@@ -27,7 +27,7 @@ def _f(v):
         return 0.0
 
 
-def _table(rows, keys, title, event, label, currency) -> str:
+def _table(rows, keys, title, event, label, currency, account_events=0) -> str:
     agg: dict = defaultdict(lambda: defaultdict(float))
     for r in rows:
         k = " / ".join(str(r.get(x) or "unknown") for x in keys)
@@ -59,10 +59,19 @@ def _table(rows, keys, title, event, label, currency) -> str:
     out = [f"### {title}", "",
            md_table([title, "Spend", "Share of spend", "Link CTR", f"{label.capitalize()}s", f"Cost per {label}"],
                     table), ""]
-    if not events:
-        out += [f"Meta returned spend but no {label}s on this breakdown. It does not report conversions on this "
-                "breakdown for these campaigns (common for iOS app campaigns), so read spend and CTR only. "
+    if not event:
+        out += ["No conversion event was detected for this account, so only spend and CTR are shown.", ""]
+    elif not events and account_events:
+        out += [f"Meta returned spend but no {label}s on this breakdown, while the account recorded "
+                f"{fmt_int(account_events)} in the same months. Meta does not report conversions on this breakdown "
+                "for these campaigns (common for iOS app campaigns), so read spend and CTR only. "
                 "This is not zero results.", ""]
+    elif not events:
+        out += [f"No {label}s were recorded in these months.", ""]
+    elif account_events and events < account_events * 0.9:
+        out += [f"Meta reported {fmt_int(events)} of the account's {fmt_int(account_events)} {label}s on this "
+                f"breakdown. Some campaigns do not report here, so cost per {label} in this table is overstated: "
+                "compare rows with each other, not with the account.", ""]
     return "\n".join(out)
 
 
@@ -83,7 +92,11 @@ def render_block(account_map: dict, header: str, parts) -> str:
         elif not v:
             out += [f"### {title}", "", "No data returned on this breakdown.", ""]
         else:
-            out += [_table(v, keys, title, event, label, currency)]
+            mset = {r.get("month") for r in v}
+            acct = ((account_map.get("data") or {}).get("reach_monthly") or {})
+            acct_rows = acct.get("account") or [] if isinstance(acct, dict) else []
+            account_events = sum(get_event_value(r, event) for r in acct_rows if r.get("month") in mset) if event else 0
+            out += [_table(v, keys, title, event, label, currency, account_events)]
     return "\n".join(out) + "\n"
 
 
