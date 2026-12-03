@@ -151,6 +151,50 @@ def render(account_map: dict) -> str:
         hypotheses.append(h)
         h_idx += 1
 
+    # Value accounts: hypotheses about ROAS lead the ledger.
+    from sections import roas as _roas
+    rf = _roas.facts(account_map)
+    if rf["on"]:
+        value_h = []
+        d = rf["decomposition"]
+        if d:
+            direction = "rise" if d["last"]["roas"] > d["base"]["roas"] else "fall"
+            value_h.append({
+                "claim": (f"The ROAS {direction} from {d['base']['roas']:.2f} ({d['base']['month']}) to "
+                          f"{d['last']['roas']:.2f} ({d['last']['month']}) is driven mainly by {_roas.LEVER_WORDS[d['biggest']]}."),
+                "verdict": "Pending",
+                "rationale": ("Largest of the four levers in the ROAS decomposition. Confirm with one check: hold the "
+                              "other three levers at their base-month values and see how much of the change remains."),
+            })
+        cc = rf["campaigns"]
+        if cc:
+            month, acct, rows = cc
+            weak = [c for c in rows if c["note"] in ("large spend, below-account ROAS", "large spend, no purchases")]
+            if weak:
+                c = weak[0]
+                value_h.append({
+                    "claim": (f"The low ROAS on the campaign holding {c['share'] * 100:.0f}% of {month} spend "
+                              f"({c['roas']:.2f} against {acct:.2f}) is real, not a reporting gap."),
+                    "verdict": "Pending",
+                    "rationale": ("iOS app campaigns can report little purchase value to Meta. Compare the campaign's "
+                                  "purchases with your own order data for the same dates before acting."),
+                })
+        mg = rf["marginal"]
+        if mg and mg["average"]:
+            below = mg["value"] < mg["average"] * 0.7
+            value_h.append({
+                "claim": "Added budget returns about the same per dollar as the existing budget.",
+                "verdict": "Pending" if mg["low_volume"] else ("Rejected" if below else "Accepted"),
+                "rationale": (f"From {mg['prev']} to {mg['month']} "
+                              + ("spend rose and revenue did not, " if mg["value"] <= 0
+                                 else f"each added dollar returned {mg['value']:.2f}, ")
+                              + f"against an average ROAS of {mg['average']:.2f}."
+                              + (" Low volume: directional only." if mg["low_volume"] else "")),
+            })
+        hypotheses = value_h + hypotheses
+        for i, h in enumerate(hypotheses, 1):
+            h["id"] = f"H{i}"
+
     if not hypotheses:
         return f"{header}\n\nNo hypotheses generated.\n"
 

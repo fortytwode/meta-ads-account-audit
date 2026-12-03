@@ -10,12 +10,12 @@ import statistics
 import logging
 from typing import Any
 
-from _shared import get_action, get_conversion
+from _shared import get_action, get_conversion, get_event_value, get_purchase_value
 
 logger = logging.getLogger(__name__)
 
 
-def _series_for_metric(monthly_rows: list[dict], metric_key: str, primary_event_name: str | None = None, primary_event_array: str | None = None) -> list[tuple[str, float]]:
+def _series_for_metric(monthly_rows: list[dict], metric_key: str, primary_event_name: str | None = None, primary_event_array: str | None = None, value_type: str | None = None) -> list[tuple[str, float]]:
     """Extract a (month, value) series for a named metric.
 
     Supported metric_keys:
@@ -29,21 +29,17 @@ def _series_for_metric(monthly_rows: list[dict], metric_key: str, primary_event_
         spend = float(r.get("spend", 0) or 0)
         if metric_key == "spend":
             out.append((month, spend))
+        elif metric_key == "purchase_value":
+            out.append((month, get_purchase_value(r, value_type)))
+        elif metric_key == "roas":
+            out.append((month, get_purchase_value(r, value_type) / spend if spend > 0 else 0.0))
         elif metric_key == "primary_event_count":
-            if primary_event_array == "conversions":
-                v = get_conversion(r.get("conversions", []), primary_event_name)
-            elif primary_event_array == "actions":
-                v = get_action(r.get("actions", []), primary_event_name)
-            else:
-                v = 0.0
+            # Meta reports the same event under actions or conversions depending on the account.
+            v = get_event_value(r, primary_event_name) if primary_event_name else 0.0
             out.append((month, v))
         elif metric_key == "primary_cpa":
-            if primary_event_array == "conversions":
-                v = get_conversion(r.get("conversions", []), primary_event_name)
-            elif primary_event_array == "actions":
-                v = get_action(r.get("actions", []), primary_event_name)
-            else:
-                v = 0.0
+            # Meta reports the same event under actions or conversions depending on the account.
+            v = get_event_value(r, primary_event_name) if primary_event_name else 0.0
             out.append((month, spend / v if v > 0 else 0.0))
     out.sort(key=lambda x: x[0])
     return out
@@ -153,15 +149,25 @@ def detect(
     z_threshold: float = 2.0,
     n_consecutive: int = 3,
     change_threshold_pct: float = 0.5,
+    value_type: str | None = None,
 ) -> list[dict]:
-    """Run both detectors on standard metrics and return a flat anomaly list."""
+    """Run both detectors on standard metrics and return a flat anomaly list.
+
+    Pass value_type (a purchase action type) for accounts audited on ROAS: purchase
+    value and ROAS are then monitored alongside spend, event count and CPA.
+    """
     out: list[dict] = []
-    for metric_key in ["spend", "primary_event_count", "primary_cpa"]:
-        if metric_key != "spend" and not primary_event_name:
+    metrics = ["spend", "primary_event_count", "primary_cpa"] + (["purchase_value", "roas"] if value_type else [])
+    for metric_key in metrics:
+        if metric_key in ("primary_event_count", "primary_cpa") and not primary_event_name:
             continue
         series = _series_for_metric(
-            monthly_rows, metric_key, primary_event_name, primary_event_array
+            monthly_rows, metric_key, primary_event_name, primary_event_array, value_type
         )
+        if metric_key in ("purchase_value", "roas"):
+            # Start where value reporting starts: earlier zeros are missing data, not a regime.
+            first = next((i for i, (_m, v) in enumerate(series) if v > 0), len(series))
+            series = series[first:]
         out.extend(detect_zscore(series, metric_key, z_threshold, n_consecutive))
         out.extend(detect_threshold_changes(series, metric_key, change_threshold_pct))
     # Dedup by (metric, start_month, direction)

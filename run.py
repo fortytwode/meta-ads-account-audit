@@ -189,15 +189,20 @@ def run_phase_1(client_id: str) -> Path:
 
     # === Anomaly detection ===
     logger.info("Running anomaly detection on lifetime monthly series")
+    from sections._funnel import value_mode as _value_mode  # noqa: E402
+    _vm = _value_mode({"data": {"insights_lifetime_monthly": insights_lifetime_monthly}})
+    value_type = _vm["purchase_type"] if _vm["on"] else None
+    logger.info("  -> audited on %s", "ROAS and cost per event" if value_type else "cost per event")
     anomalies = []
     if primary:
         anomalies = anomaly_detector.detect(
             insights_lifetime_monthly,
             primary_event_name=primary["primary_event"],
             primary_event_array=primary["primary_event_array"],
+            value_type=value_type,
         )
     else:
-        anomalies = anomaly_detector.detect(insights_lifetime_monthly)
+        anomalies = anomaly_detector.detect(insights_lifetime_monthly, value_type=value_type)
     logger.info("  -> %d anomalies", len(anomalies))
 
     # === Compose Account Map ===

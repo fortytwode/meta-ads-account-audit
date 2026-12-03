@@ -64,16 +64,20 @@ Keep your token in `.env`. Never paste it into a chat.
 - Account-wide reach, deduplicated by Meta.
 - Up to 36 months of history, with change-point and anomaly detection.
 - Account structure over time, from daily delivery rows, not names.
-- A cost-per-event shift-share decomposition and creative graduation tracing.
-- For accounts that report purchase value: revenue and ROAS by month, marginal ROAS, a ROAS decomposition (order value, conversion rate, CTR, CPM), spend share against revenue share by campaign and by creative, and a ROAS column on the video, fatigue and breakdown tables where Meta reports value for them.
+- A shift-share decomposition of what moved cost per event (and ROAS), and creative graduation tracing.
+- For accounts that report purchase value: revenue and ROAS by month, marginal ROAS, a ROAS decomposition (order value, conversion rate, CTR, CPM), spend share against revenue share by campaign and by creative, and ROAS carried through every section.
 
 ### What it produces
 `output/audit_<label>_<date>.md` with these sections: TL;DR, Recommendations (DRAFT), Per-track current state, Account structure over time, Budget concentration, Account-level lifetime view, Revenue and ROAS, Per-objective trailing 12-month month-over-month, Regime shifts, Historical anomaly deep-dives, Sub-noise inventory, Cadence views, Funnel-efficiency decomposition, CPA movement attribution, Reach and frequency, Graduation tracing, Creative concentration, Creative volume, format mix and freshness, Video hook and hold, Demographics, Placements, Platform and operating system, Hypothesis ledger, Open questions, Methodology.
 
 ### Scope
 - **Cost per event:** consumer subscription and trial apps first. The engine auto-detects the conversion event, so it also runs on registration, purchase and install funnels. iOS, Android and web. Output is currency-aware.
-- **ROAS:** when Meta reports purchase value worth at least 10% of spend over the latest six months that had spend, the engine adds a Revenue and ROAS section and ROAS columns on the video, fatigue and breakdown tables. Below that it says so and audits on cost per event. ROAS here is Meta-attributed purchase value divided by spend, on Meta's default attribution for API reports: refunds and lifetime value are not in the data.
-- Every other section stays on cost per event for all accounts: TL;DR, recommendations, current state, lifetime view, month-over-month, regime shifts, funnel decomposition, CPA movement attribution, graduation tracing, creative concentration and the hypothesis ledger.
+- **ROAS:** when Meta reports purchase value worth at least 10% of spend over the latest six months that had spend, every section carries the value view next to cost per event. Below that threshold the audit says so and stays on cost per event.
+  - Summary, recommendations and hypotheses lead with ROAS findings.
+  - Tracks, lifetime view, month-over-month, anomaly deep-dives, budget and small-ad-set tables, creative concentration, graduation, video, fatigue and every breakdown show purchase value or ROAS.
+  - Regime-shift detection also watches purchase value and ROAS.
+  - Movement attribution is run on ROAS as well as cost per event, and the funnel decomposition has its ROAS counterpart (order value, conversion rate, CTR, CPM).
+- ROAS here is Meta-attributed purchase value divided by spend, on Meta's default attribution for API reports. Refunds and lifetime value are not in the data. Months before value reporting started are shown blank, not as zero.
 - ROAS mode has been tested on simulated purchase values, not yet on a live account that reports value. Check its numbers against Ads Manager, and open an issue if something is off.
 
 ### How it adapts per account

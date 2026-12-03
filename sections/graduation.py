@@ -20,7 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from _shared import get_event_value  # noqa: E402
+from _shared import get_event_value, get_purchase_value, purchase_type  # noqa: E402
 from sections._helpers import md_table, fmt_money, DASH  # noqa: E402
 from sections._funnel import EVENT_RANK, TRIAL_EVENTS, get_funnel_spec  # noqa: E402
 
@@ -169,6 +169,10 @@ def _test_to_scale_block(account_map: dict) -> str:
     spec = get_funnel_spec(account_map)
     primary_event = spec.get("primary_event")
     label = spec.get("primary_label") or "conversion"
+    from sections._funnel import value_mode
+    show_value = value_mode(account_map)["on"]
+    ptype = purchase_type(data.get("insights_per_ad_30d") or []) if show_value else None
+    value_by = defaultdict(float)
     spend_by, events_by = defaultdict(float), defaultdict(float)
     for r in data.get("insights_per_ad_30d") or []:
         if ctype(r.get("campaign_id")) != "scaling":
@@ -179,6 +183,7 @@ def _test_to_scale_block(account_map: dict) -> str:
         spend_by[bc] += float(r.get("spend") or 0)
         if primary_event:
             events_by[bc] += get_event_value(r, primary_event)
+        value_by[bc] += get_purchase_value(r, ptype)
 
     grad_rows = []
     # Secondary sort key (concept name) makes the cutoff deterministic across runs
@@ -189,9 +194,11 @@ def _test_to_scale_block(account_map: dict) -> str:
         lag = DASH
         if tm != DASH and sm != DASH and sm >= tm:
             lag = f"{(int(sm[:4])*12+int(sm[5:7])) - (int(tm[:4])*12+int(tm[5:7]))}mo"
-        grad_rows.append([bc[:40], tm, sm, lag, fmt_money(sp / ev, currency) if ev else DASH])
+        grad_rows.append([bc[:40], tm, sm, lag, fmt_money(sp / ev, currency) if ev else DASH]
+                         + ([f"{value_by.get(bc, 0) / sp:.2f}" if sp else DASH] if show_value else []))
     grad_table = md_table(
-        ["Graduated concept", "First tested", "Graduated", "Lag", f"{label.capitalize()} CPA (30d, scaling)"],
+        ["Graduated concept", "First tested", "Graduated", "Lag", f"{label.capitalize()} CPA (30d, scaling)"]
+        + (["ROAS (30d, scaling)"] if show_value else []),
         grad_rows,
     )
 
@@ -228,7 +235,10 @@ def _trajectory_graduation_block(account_map: dict) -> str:
     currency = account_map.get("account_meta", {}).get("currency") or "USD"
 
     # concept -> month -> {spend, ev}
-    cm = defaultdict(lambda: defaultdict(lambda: {"spend": 0.0, "ev": 0.0}))
+    from sections._funnel import value_mode
+    show_value = value_mode(account_map)["on"]
+    ptype = purchase_type(rows) if show_value else None
+    cm = defaultdict(lambda: defaultdict(lambda: {"spend": 0.0, "ev": 0.0, "val": 0.0}))
     for r in rows:
         bc = _base_concept(r.get("ad_name"))
         month = (r.get("date_start") or r.get("month") or "")[:7]
@@ -237,6 +247,7 @@ def _trajectory_graduation_block(account_map: dict) -> str:
         cell = cm[bc][month]
         cell["spend"] += float(r.get("spend") or 0)
         cell["ev"] += get_event_value(r, pe) if pe else 0.0
+        cell["val"] += get_purchase_value(r, ptype)
 
     spends = [c["spend"] for concept in cm.values() for c in concept.values() if c["spend"] > 0]
     if len(spends) < 4:
@@ -246,6 +257,7 @@ def _trajectory_graduation_block(account_map: dict) -> str:
 
     test_first, scale_first = {}, {}
     spend_at_scale, ev_at_scale = defaultdict(float), defaultdict(float)
+    val_at_scale = defaultdict(float)
     for bc, months in cm.items():
         for m in sorted(months):
             if bc not in test_first:
@@ -255,6 +267,7 @@ def _trajectory_graduation_block(account_map: dict) -> str:
                     scale_first[bc] = m
                 spend_at_scale[bc] += months[m]["spend"]
                 ev_at_scale[bc] += months[m]["ev"]
+                val_at_scale[bc] += months[m]["val"]
 
     tested = set(test_first)
     graduated = set(scale_first)
@@ -278,9 +291,11 @@ def _trajectory_graduation_block(account_map: dict) -> str:
         lag = DASH
         if tm != DASH and sm != DASH and sm >= tm:
             lag = f"{(int(sm[:4])*12+int(sm[5:7])) - (int(tm[:4])*12+int(tm[5:7]))}mo"
-        grad_rows.append([bc[:40], tm, sm, lag, fmt_money(sp / ev, currency) if ev else DASH])
+        grad_rows.append([bc[:40], tm, sm, lag, fmt_money(sp / ev, currency) if ev else DASH]
+                         + ([f"{val_at_scale.get(bc, 0) / sp:.2f}" if sp else DASH] if show_value else []))
     grad_table = md_table(
-        ["Graduated concept", "First launched", "Reached scale", "Lag", f"{label.capitalize()} CPA (at scale)"],
+        ["Graduated concept", "First launched", "Reached scale", "Lag", f"{label.capitalize()} CPA (at scale)"]
+        + (["ROAS (at scale)"] if show_value else []),
         grad_rows,
     )
 

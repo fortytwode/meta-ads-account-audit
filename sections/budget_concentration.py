@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from _shared import currency_offset  # noqa: E402
 from sections._helpers import md_table, fmt_money, DASH  # noqa: E402
+from sections._funnel import value_mode  # noqa: E402
 
 
 def _minor_to_unit(v, offset: int = 100):
@@ -173,6 +174,7 @@ def render(account_map: dict) -> str:
         per_cell_b = (cbo_db / n) if (cbo_db and n) else b
         by_track_budgets[(obj, og, ce)].append(per_cell_b)
 
+    show_value = value_mode(account_map)["on"]
     track_rows = []
     for key, bs in sorted(by_track_budgets.items(), key=lambda x: -sum(x[1])):
         track = track_lookup.get(key)
@@ -198,10 +200,11 @@ def render(account_map: dict) -> str:
             fmt_money(track_cpa, currency) if track_cpa else DASH,
             implied_str,
             buffer_label,
-        ])
+        ] + ([f"{track['roas_30d']:.2f}" if track and track.get("roas_30d") is not None else DASH] if show_value else []))
 
     track_table = md_table(
-        ["Track", "Active camps", "Median per-cell budget", "Track CPA (30d)", "Implied events/day", "Buffer vs target"],
+        ["Track", "Active camps", "Median per-cell budget", "Track CPA (30d)", "Implied events/day", "Buffer vs target"]
+        + (["Track ROAS (30d)"] if show_value else []),
         track_rows,
     )
 

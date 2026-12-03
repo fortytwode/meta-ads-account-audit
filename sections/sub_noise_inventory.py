@@ -9,7 +9,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from _shared import get_event_value  # noqa: E402
+from _shared import get_event_value, get_purchase_value, purchase_type  # noqa: E402
+from sections._funnel import value_mode  # noqa: E402
 from sections._helpers import md_table, fmt_money, fmt_int, DASH  # noqa: E402
 
 MAX_ROWS = 25
@@ -75,6 +76,8 @@ def render(account_map: dict) -> str:
 
     # Compute trials/day per active adset
     adset_meta_by_id = {a["id"]: a for a in adsets_meta}
+    show_value = value_mode(account_map)["on"]
+    ptype = purchase_type(insights_30d) if show_value else None
     candidates = []
     for r in insights_30d:
         adset_id = r.get("adset_id")
@@ -101,6 +104,7 @@ def render(account_map: dict) -> str:
             "spend_30d": spend,
             "events_30d": events,
             "events_per_day": events_per_day,
+            "value_30d": get_purchase_value(r, ptype),
         })
 
     if not candidates:
@@ -133,17 +137,17 @@ def render(account_map: dict) -> str:
             fmt_money(c["spend_30d"], currency),
             fmt_int(c["events_30d"]) if c["events_30d"] else DASH,
             f"{c['events_per_day']:.2f}",
-            _auto_label(c["campaign_name"]),
-        ])
+            ] + ([f"{c['value_30d'] / c['spend_30d']:.2f}" if c["spend_30d"] else DASH] if show_value else [])
+              + [_auto_label(c["campaign_name"])])
     if overflow > 0:
         rows.append([
             f"_… plus {overflow} more sub-noise ad sets_", "", "",
             fmt_money(overflow_spend, currency),
-            DASH, DASH, "(see raw data)",
-        ])
+            DASH, DASH] + ([DASH] if show_value else []) + ["(see raw data)"])
 
     table = md_table(
-        ["Ad set", "Parent campaign", "Objective", "30d spend", "30d events", "Events/day", "Auto-label (review)"],
+        ["Ad set", "Parent campaign", "Objective", "30d spend", "30d events", "Events/day"]
+        + (["30d ROAS"] if show_value else []) + ["Auto-label (review)"],
         rows,
     )
 

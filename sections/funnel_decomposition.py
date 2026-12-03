@@ -55,7 +55,7 @@ def _factors(r):
     return cpm, ctr, instr, i2t, tcpa
 
 
-def render(account_map):
+def _render_cpa(account_map):
     spec = get_funnel_spec(account_map)
     pe = spec.get("primary_event")
     label = spec.get("primary_label") or "conversion"
@@ -125,3 +125,12 @@ def render(account_map):
     else:
         lines.append("No single dominant driver (all factors within +/-10%).")
     return f"{title}\n\n{table}\n\n" + "\n".join(lines) + "\n\n" + "\n".join(bullets) + "\n"
+
+
+def render(account_map):
+    out = _render_cpa(account_map)
+    from sections._funnel import value_mode
+    if value_mode(account_map)["on"]:
+        out += ("\nThis account reports purchase value, so the matching decomposition for ROAS (average order "
+                "value, conversion rate, link CTR and CPM) is under **Revenue and ROAS: What moved ROAS**.\n")
+    return out

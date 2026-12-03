@@ -44,7 +44,7 @@ Where each check lives in the engine output:
 |---|---|
 | 1 Where spend sits | Budget concentration; Sub-noise inventory; Per-track current state |
 | 2 The trend | Account-level lifetime view; Revenue and ROAS (ROAS by month, marginal ROAS); Per-objective trailing 12-month MoM; Regime shifts detected |
-| 3 Funnel read | Funnel-efficiency decomposition; CPA movement attribution; Revenue and ROAS (what moved ROAS) |
+| 3 Funnel read | Funnel-efficiency decomposition; CPA movement attribution (with ROAS movement attribution for value accounts); Revenue and ROAS (what moved ROAS) |
 | 4 Reach and frequency | Reach and frequency |
 | 5 Creative concentration | Creative concentration and naming-derived mix |
 | 6 Creative volume | Creative volume, format mix and freshness (new ads launched per month) |

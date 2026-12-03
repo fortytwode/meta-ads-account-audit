@@ -46,6 +46,32 @@ def _tldr(account_map: dict) -> str:
         f"(match rate {naming.get('match_rate', 0)*100:.0f}%)."
     )
 
+    # Value accounts lead with ROAS: put it first.
+    from sections import roas as _roas
+    rf = _roas.facts(account_map)
+    if rf["on"] and rf["recent_roas"] is not None:
+        ms = rf["recent_months"]
+        line = f"**ROAS {rf['recent_roas']:.2f}** over {ms[0]} to {ms[-1]}"
+        if rf["prior_roas"] is not None:
+            line += f" (it was {rf['prior_roas']:.2f} over the three months before)"
+        line += "."
+        d = rf["decomposition"]
+        if d:
+            helped = "helped" if d["moves"][d["biggest"]] > 0 else "hurt"
+            line += (f" From {d['base']['month']} to {d['last']['month']} the largest lever was "
+                     f"{_roas.LEVER_WORDS[d['biggest']]}, which {helped}.")
+        if rf["recent_purchases"] < 30:
+            line += " Fewer than 30 purchases in this window: directional only."
+        bullets.insert(0, line)
+        mg = rf["marginal"]
+        if mg and not mg["low_volume"] and mg["average"]:
+            if mg["value"] <= 0:
+                bullets.insert(1, f"**The latest budget increase ({mg['prev']} to {mg['month']}) added no revenue.** "
+                                  f"Average ROAS that month was {mg['average']:.2f}.")
+            elif mg["value"] < mg["average"] * 0.7:
+                bullets.insert(1, f"**Each added dollar from {mg['prev']} to {mg['month']} returned "
+                                  f"{mg['value']:.2f}**, against an average ROAS of {mg['average']:.2f} that month.")
+
     return "## TL;DR\n\n" + "\n".join(f"- {b}" for b in bullets) + "\n"
 
 
@@ -99,6 +125,47 @@ def _recommendations(account_map: dict) -> str:
             f"Confirm the actual conversion event for the {len(unmapped)} track(s) with "
             "`custom_event_type=OTHER`. Without that, those tracks are dark from an audit perspective."
         )
+
+    # ROAS-led recommendations for value accounts go first.
+    from sections import roas as _roas
+    rf = _roas.facts(account_map)
+    if rf["on"]:
+        value_recs = []
+        cc = rf["campaigns"]
+        if cc:
+            month, acct, rows = cc
+            weak = [c for c in rows if c["note"] in ("large spend, below-account ROAS", "large spend, no purchases")]
+            strong = [c for c in rows if c["note"] == "above-account ROAS, small budget"]
+            for c in weak[:2]:
+                value_recs.append(
+                    f"Review **{c['name'][:60]}**: {c['share'] * 100:.0f}% of {month} spend at ROAS {c['roas']:.2f}, "
+                    f"against {acct:.2f} for the account. If it is an iOS app campaign, check whether purchase value "
+                    "is reported for it before cutting.")
+            for c in strong[:1]:
+                value_recs.append(
+                    f"Test more budget on **{c['name'][:60]}**: ROAS {c['roas']:.2f} against {acct:.2f} for the "
+                    f"account, on {c['share'] * 100:.0f}% of {month} spend. Raise in steps and watch marginal ROAS.")
+        mg = rf["marginal"]
+        if mg and not mg["low_volume"] and mg["average"] and mg["value"] < mg["average"] * 0.7:
+            got = ("added no revenue" if mg["value"] <= 0
+                   else f"returned {mg['value']:.2f} per added dollar")
+            value_recs.append(
+                f"Hold further budget increases until marginal ROAS recovers: the {mg['prev']} to {mg['month']} "
+                f"increase {got}, against an average ROAS of {mg['average']:.2f}.")
+        if rf["spend_traps"]:
+            value_recs.append(
+                f"Cut or rework the {len(rf['spend_traps'])} ad(s) holding at least 2% of spend at under half the "
+                "window's ROAS (listed under Revenue and ROAS).")
+        d = rf["decomposition"]
+        if d and d["moves"][d["biggest"]] < 0:
+            fix = {"Average order value": "check discounting, product mix and which offers the ads lead with",
+                   "Conversion rate (purchases / link clicks)": "check what happens after the click: landing page, "
+                                                                "price, checkout and stock",
+                   "Link CTR": "refresh creative: fewer people are clicking",
+                   "CPM": "check audience and placement mix: impressions cost more"}[d["biggest"]]
+            value_recs.append(
+                f"ROAS fell mainly through {_roas.LEVER_WORDS[d['biggest']]} ({d['base']['month']} to {d['last']['month']}): {fix}.")
+        recs = value_recs + recs
 
     intro = (
         "Pattern-matched draft. **Each recommendation is a starting point for human review**, "

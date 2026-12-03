@@ -244,3 +244,62 @@ def test_stray_value_does_not_make_a_roas_account():
     assert value_mode(am)["on"] is False
     r = roas.render(am)
     assert "too little to audit on ROAS" in r and "ROAS by month" not in r
+
+
+def test_roas_regime_shift_is_detected_and_pre_value_months_ignored():
+    import anomaly_detector
+    months = [f"2026-{m:02d}" for m in range(1, 11)]
+    rows = []
+    for i, mo in enumerate(months):
+        r = _value_month(mo, 1000, 3000 if 2 <= i < 9 else (900 if i == 9 else 0), 30, 2000, 100000)
+        if i < 2:
+            r["action_values"] = []          # value reporting had not started yet
+        rows.append(r)
+    found = anomaly_detector.detect(rows, value_type="omni_purchase")
+    roas = [a for a in found if a["metric"] == "roas"]
+    assert [(a["start_month"], a["direction"]) for a in roas] == [("2026-10", "down")]   # 3.00 -> 0.90
+    assert not any(a["metric"] in ("roas", "purchase_value") and a["start_month"] == "2026-03" for a in found)
+    assert not any(a["metric"] == "roas" for a in anomaly_detector.detect(rows))          # off without value mode
+
+
+def test_events_found_in_either_meta_array():
+    import anomaly_detector
+    rows = [{"month": f"2026-{m:02d}", "spend": 1000, "actions": [{"action_type": "omni_purchase", "value": n}]}
+            for m, n in zip(range(1, 5), (50, 50, 50, 10))]
+    found = anomaly_detector.detect(rows, primary_event_name="omni_purchase", primary_event_array="conversions")
+    assert any(a["metric"] == "primary_cpa" and a["start_month"] == "2026-04" for a in found)
+
+
+def test_roas_attribution_parts_add_up():
+    import re
+    from sections import cpa_attribution
+    def row(ad, month, spend, value):
+        return {"ad_id": ad, "month": month, "spend": spend,
+                "actions": [{"action_type": "purchase", "value": 40}],
+                "action_values": [{"action_type": "purchase", "value": value}]}
+    rows = [row("a", "2026-09", 1000, 4000), row("b", "2026-09", 1000, 2000),      # ROAS 3.00
+            row("a", "2026-10", 1500, 3000), row("c", "2026-10", 500, 500)]        # ROAS 1.75: a decays, b paused, c new
+    out = cpa_attribution._render_roas({"data": {"insights_per_ad_monthly": rows}})
+    assert "ROAS moved from 3.00 (2026-09, best at scale) to 1.75 (2026-10), down 1.25" in out
+    parts = [float(x) for x in re.findall(r"\| ([+-]?\d+\.\d\d) \|", out)]
+    assert len(parts) == 4 and abs(sum(parts) - (-1.25)) < 0.02
+
+
+def test_summary_sections_lead_with_roas_only_for_value_accounts():
+    from sections import synthesis, hypotheses, current_state, lifetime_view
+    monthly = [_value_month("2026-07", 1000, 3000, 50, 2000, 100000), _value_month("2026-08", 1000, 3000, 50, 2000, 100000),
+               _value_month("2026-09", 2000, 3200, 55, 4000, 200000)]
+    am = {"account_meta": {"currency": "USD"}, "objectives": [], "anomalies": [],
+          "data": {"insights_lifetime_monthly": monthly}}
+    top = synthesis.render_top(am)
+    assert top.index("**ROAS 2.30**") < top.index("Naming convention")       # 9200 / 4000, first bullet
+    assert "added dollar from 2026-08 to 2026-09 returned 0.20" in top       # 200 more revenue on 1000 more spend
+    assert "Hold further budget increases" in top
+    h = hypotheses.render(am)
+    assert "| H1 | The ROAS fall from 3.00 (2026-07) to 1.60 (2026-09)" in h and "Rejected" in h
+    assert "Purchase value" in lifetime_view.render(am)
+    # Same account without value: nothing about ROAS anywhere in these sections.
+    for r in monthly:
+        r["action_values"] = []
+    for text in (synthesis.render_top(am), hypotheses.render(am), lifetime_view.render(am), current_state.render(am)):
+        assert "ROAS" not in text

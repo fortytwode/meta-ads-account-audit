@@ -12,6 +12,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from sections._helpers import md_table, fmt_money, fmt_int, fmt_pct, DASH  # noqa: E402
+from sections._funnel import value_mode  # noqa: E402
+from _shared import get_purchase_value, purchase_type  # noqa: E402
 
 logger = logging.getLogger("account-audit.creative")
 
@@ -131,14 +133,27 @@ def render(account_map: dict) -> str:
         f"30d creative spend distributed across **{n}** distinct ad names, total "
         f"{fmt_money(total_spend, currency)}."
     )
-    concentration_table = md_table(
-        ["Concentration tier", "# creatives", "Spend share"],
-        [
-            [f"Top 1% ({top_1pct_n})", str(top_1pct_n), fmt_pct(top_1pct_share * 100)],
-            [f"Top 5% ({top_5pct_n})", str(top_5pct_n), fmt_pct(top_5pct_share * 100)],
-            [f"Top 10% ({top_10pct_n})", str(top_10pct_n), fmt_pct(top_10pct_share * 100)],
-        ],
-    )
+    tiers = [
+        [f"Top 1% ({top_1pct_n})", str(top_1pct_n), fmt_pct(top_1pct_share * 100)],
+        [f"Top 5% ({top_5pct_n})", str(top_5pct_n), fmt_pct(top_5pct_share * 100)],
+        [f"Top 10% ({top_10pct_n})", str(top_10pct_n), fmt_pct(top_10pct_share * 100)],
+    ]
+    tier_headers = ["Concentration tier", "# creatives", "Spend share"]
+    if value_mode(account_map)["on"]:
+        # Revenue held by the same top-spend creatives: a gap between the two columns is the finding.
+        ptype = purchase_type(per_ad_30d)
+        ad_value: dict[str, float] = defaultdict(float)
+        for r in per_ad_30d:
+            nm = (r.get("ad_name") or "").strip()
+            if nm:
+                ad_value[nm] += get_purchase_value(r, ptype)
+        total_value = sum(ad_value.values())
+        ranked_names = sorted(ad_spend, key=lambda k: -ad_spend[k])
+        for row, k in zip(tiers, (top_1pct_n, top_5pct_n, top_10pct_n)):
+            held = sum(ad_value[nm] for nm in ranked_names[:k])
+            row.append(fmt_pct(held / total_value * 100) if total_value else DASH)
+        tier_headers.append("Revenue share")
+    concentration_table = md_table(tier_headers, tiers)
 
     sections = [header, "", concentration_intro, "", concentration_table]
 

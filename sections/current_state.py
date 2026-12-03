@@ -9,6 +9,7 @@ adsets per track but mark active spend as "n/a (Phase 3)".
 """
 from collections import defaultdict
 from sections._helpers import md_table, fmt_money, fmt_int, DASH
+from sections._funnel import value_mode
 
 
 def render(account_map: dict) -> str:
@@ -45,6 +46,7 @@ def render(account_map: dict) -> str:
     if not objectives:
         return f"{header}\n\n{intro}\n\nNo optimization tracks detected.\n"
 
+    show_value = value_mode(account_map)["on"]
     rows = []
     for o in objectives:
         key = (o["objective"], o["optimization_goal"], o.get("custom_event_type"))
@@ -60,7 +62,8 @@ def render(account_map: dict) -> str:
             fmt_money(o.get("total_spend_30d"), currency),
             fmt_int(o.get("primary_event_count_30d") or 0),
             fmt_money(o.get("blended_cpa_30d"), currency) if o.get("blended_cpa_30d") else DASH,
-        ])
+        ] + ([fmt_money(o.get("purchase_value_30d"), currency) if o.get("purchase_value_30d") is not None else DASH,
+              f"{o['roas_30d']:.2f}" if o.get("roas_30d") is not None else DASH] if show_value else []))
 
     table = md_table(
         [
@@ -72,7 +75,7 @@ def render(account_map: dict) -> str:
             "30d spend",
             "30d events",
             "30d CPA",
-        ],
+        ] + (["30d purchase value", "30d ROAS"] if show_value else []),
         rows,
     )
     return f"{header}\n\n{intro}\n\n{table}\n"

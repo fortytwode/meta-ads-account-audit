@@ -15,7 +15,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from _shared import get_action, get_conversion  # noqa: E402
+from _shared import get_action, get_conversion, purchase_type  # noqa: E402
+from sections._funnel import value_mode  # noqa: E402
 from sections._helpers import md_table, fmt_money, fmt_int, fmt_pct_delta, DASH  # noqa: E402
 
 logger = logging.getLogger("account-audit.mom")
@@ -38,6 +39,7 @@ def _aggregate_to_objective_month(rows: list[dict]) -> dict[tuple[str, str], dic
     """Roll up campaign-month rows to (objective, month) totals."""
     out: dict[tuple[str, str], dict] = defaultdict(lambda: {
         "spend": 0.0, "actions": defaultdict(float), "conversions": defaultdict(float),
+        "values": defaultdict(float),
     })
     for r in rows:
         obj = r.get("objective") or "UNKNOWN"
@@ -57,6 +59,11 @@ def _aggregate_to_objective_month(rows: list[dict]) -> dict[tuple[str, str], dic
         for c in r.get("conversions") or []:
             try:
                 out[key]["conversions"][c["action_type"]] += float(c.get("value", 0))
+            except (TypeError, ValueError, KeyError):
+                continue
+        for v in r.get("action_values") or []:
+            try:
+                out[key]["values"][v["action_type"]] += float(v.get("value", 0))
             except (TypeError, ValueError, KeyError):
                 continue
     return out
@@ -146,6 +153,9 @@ def render(account_map: dict) -> str:
     by_om = _aggregate_to_objective_month(rows)
     objectives_present = sorted({k[0] for k in by_om.keys()})
     months = _trailing_12_months(today)
+    show_value = value_mode(account_map)["on"]
+    ptype = purchase_type(rows) if show_value else None
+    first_value_month = min((k[1] for k, d in by_om.items() if ptype and d["values"].get(ptype, 0) > 0), default="9999")
 
     sections = [header, "", note]
     # Pre-group rows by objective for the data-driven fallback
@@ -162,18 +172,17 @@ def render(account_map: dict) -> str:
             sections.append("Primary event: (unknown for this objective)\n")
 
         table_rows = []
-        prev_spend, prev_events, prev_cpa = None, None, None
+        prev_spend, prev_events, prev_cpa, prev_roas = None, None, None, None
         for m in months:
             d = by_om.get((obj, m))
             if not d:
-                table_rows.append([m[:7], DASH, DASH, DASH, DASH, DASH, DASH])
+                table_rows.append([m[:7], DASH, DASH, DASH, DASH, DASH, DASH] + ([DASH, DASH, DASH] if show_value else []))
                 continue
             spend = d["spend"]
             if primary_event:
-                if primary_array == "conversions":
-                    events = d["conversions"].get(primary_event, 0)
-                else:
-                    events = d["actions"].get(primary_event, 0)
+                # Meta reports the same event under actions or conversions depending on the account.
+                first, second = ("conversions", "actions") if primary_array == "conversions" else ("actions", "conversions")
+                events = d[first].get(primary_event, 0) or d[second].get(primary_event, 0)
             else:
                 events = 0
             cpa = spend / events if events > 0 else None
@@ -186,9 +195,24 @@ def render(account_map: dict) -> str:
                 fmt_money(cpa, currency) if cpa else DASH,
                 fmt_pct_delta(prev_cpa, cpa) if (prev_cpa is not None and cpa is not None) else DASH,
             ])
+            if show_value:
+                value = d["values"].get(ptype, 0) if ptype else 0
+                roas = value / spend if spend else None
+                if m < first_value_month:
+                    # Before value reporting started: unknown, not zero.
+                    table_rows[-1] += [DASH, DASH, DASH]
+                    roas = None
+                else:
+                    table_rows[-1] += [
+                        fmt_money(value, currency),
+                        f"{roas:.2f}" if roas is not None else DASH,
+                        fmt_pct_delta(prev_roas, roas) if (prev_roas and roas is not None) else DASH,
+                    ]
+                prev_roas = roas
             prev_spend, prev_events, prev_cpa = spend, events, cpa
         sections.append(md_table(
-            ["Month", "Spend", "Δ Spend", "Primary events", "Δ Events", "CPA", "Δ CPA"],
+            ["Month", "Spend", "Δ Spend", "Primary events", "Δ Events", "CPA", "Δ CPA"]
+            + (["Purchase value", "ROAS", "Δ ROAS"] if show_value else []),
             table_rows,
         ))
     return "\n".join(sections) + "\n"

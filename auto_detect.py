@@ -7,7 +7,7 @@ import statistics
 from collections import Counter, defaultdict
 from typing import Any
 
-from _shared import get_action, get_conversion, get_event_value, currency_symbol
+from _shared import get_action, get_conversion, get_event_value, currency_symbol, purchase_type, get_purchase_value, get_purchases
 
 
 # Conversion event candidates we look for (in priority order per array).
@@ -73,9 +73,10 @@ def detect_objectives(
         adset_to_track[a["id"]] = (obj, og, custom_event)
 
     by_track: dict[tuple[str, str, str | None], dict] = defaultdict(lambda: {
-        "spend": 0.0, "primary_event_count": 0.0,
+        "spend": 0.0, "primary_event_count": 0.0, "value": 0.0, "purchases": 0.0,
         "campaign_ids": set(), "adset_ids": set(),
     })
+    ptype = purchase_type(per_adset_insights_30d)
 
     # 2. Aggregate per-adset insights into tracks
     for r in per_adset_insights_30d:
@@ -93,6 +94,8 @@ def detect_objectives(
             # Use get_event_value to look in both arrays, Meta returns the same event
             # in different arrays depending on account type (web vs app).
             b["primary_event_count"] += get_event_value(r, primary_event_field)
+        b["value"] += get_purchase_value(r, ptype)
+        b["purchases"] += get_purchases(r, ptype)
 
     # 3. Build output sorted by spend
     out = []
@@ -111,6 +114,9 @@ def detect_objectives(
             "active_campaigns_30d": len(b["campaign_ids"]),
             "active_adsets_30d": len(b["adset_ids"]),
             "blended_cpa_30d": round(cpa, 2) if cpa else None,
+            "purchase_value_30d": round(b["value"], 2),
+            "purchases_30d": round(b["purchases"], 1),
+            "roas_30d": round(b["value"] / b["spend"], 2) if b["spend"] and ptype else None,
         })
     return out
 

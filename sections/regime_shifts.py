@@ -13,13 +13,13 @@ def render(account_map: dict) -> str:
         body = (
             "No regime shifts detected across the lifetime window. "
             "Account is steady-state on the metrics monitored "
-            "(spend, primary event count, primary CPA)."
+            "(spend, primary event count, primary CPA, and purchase value and ROAS when reported)."
         )
         return f"{header}\n\n{body}\n"
 
     intro = (
         f"{len(anomalies)} regime shift(s) detected across spend, primary event count, "
-        "and primary CPA. Z-score detector flags sustained shifts (|z| ≥ 2 for 3+ months) "
+        "and primary CPA, plus purchase value and ROAS when the account reports value. Z-score detector flags sustained shifts (|z| ≥ 2 for 3+ months) "
         "vs the trailing 6-month baseline. Threshold-change detector flags a month-over-month "
         "delta beyond a per-account adaptive bar (≥50% floor, raised for high-volatility series).\n"
     )

@@ -8,7 +8,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from _shared import get_action, get_conversion  # noqa: E402
+from _shared import get_action, get_conversion, get_event_value, get_purchase_value  # noqa: E402
+from sections._funnel import value_mode  # noqa: E402
 from sections._helpers import md_table, fmt_money, fmt_int, fmt_ratio, DASH  # noqa: E402
 
 INSTALL_EVENT_NAMES = ["mobile_app_install", "app_install"]
@@ -63,6 +64,11 @@ def render(account_map: dict) -> str:
         )
     intro = " ".join(intro_parts)
 
+    vm = value_mode(account_map)
+    # Months before value reporting started are unknown, not zero.
+    first_value_month = min(
+        (r.get("month") or r.get("date_start", "")[:7] for r in monthly
+         if get_purchase_value(r, vm["purchase_type"]) > 0), default="9999")
     rows = []
     sorted_monthly = sorted(monthly, key=lambda r: r.get("month") or r.get("date_start", ""))
     for r in sorted_monthly:
@@ -78,13 +84,8 @@ def render(account_map: dict) -> str:
             trials = sum(get_action(actions, n) for n in TRIAL_EVENT_NAMES if get_action(actions, n) > 0)
         subs = sum(get_conversion(conv, n) for n in SUB_EVENT_NAMES if get_conversion(conv, n) > 0)
         # Primary CPA
-        if primary_event:
-            if primary_array == "conversions":
-                pe_count = get_conversion(conv, primary_event)
-            else:
-                pe_count = get_action(actions, primary_event)
-        else:
-            pe_count = 0
+        # Meta reports the same event under actions or conversions depending on the account.
+        pe_count = get_event_value(r, primary_event) if primary_event else 0
         primary_cpa = fmt_money(spend / pe_count, currency) if pe_count > 0 else DASH
 
         rows.append([
@@ -100,7 +101,9 @@ def render(account_map: dict) -> str:
             fmt_ratio(regs, first_open) if first_open > 0 else DASH,
             fmt_ratio(trials, regs) if regs > 0 else DASH,
             fmt_ratio(subs, trials) if trials > 0 else DASH,
-        ])
+        ] + ([fmt_money(get_purchase_value(r, vm["purchase_type"]), currency),
+              f"{get_purchase_value(r, vm['purchase_type']) / spend:.2f}" if spend else DASH]
+             if vm["on"] and month >= first_value_month else [DASH, DASH] if vm["on"] else []))
 
     table = md_table(
         [
@@ -116,7 +119,7 @@ def render(account_map: dict) -> str:
             "Reg/FO",
             "Trial/Reg",
             "Sub/Trial",
-        ],
+        ] + (["Purchase value", "ROAS"] if vm["on"] else []),
         rows,
     )
     return f"{header}\n\n{intro}\n\n{table}\n"

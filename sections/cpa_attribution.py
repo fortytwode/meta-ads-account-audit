@@ -20,7 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from _shared import get_event_value  # noqa: E402
+from _shared import get_event_value, get_purchase_value, purchase_type  # noqa: E402
 from sections._helpers import md_table, fmt_money, DASH  # noqa: E402
 from sections._funnel import get_funnel_spec  # noqa: E402
 
@@ -47,7 +47,7 @@ def _blended_cpa(month_map):
     return (s / e) if e else None, s, e
 
 
-def render(account_map):
+def _render_cpa(account_map):
     spec = get_funnel_spec(account_map)
     pe = spec.get("primary_event")
     label = spec.get("primary_label") or "conversion"
@@ -148,3 +148,82 @@ def render(account_map):
         lines.append("Blended CPA improved over the window; no degradation to attribute.")
 
     return f"{HEADER}\n\n" + "\n".join(lines) + "\n\n" + table + "\n"
+
+
+def _render_roas(account_map) -> str:
+    """The same shift-share on ROAS. Efficiency is value per spend, so the parts add up to the ROAS change directly."""
+    title = "### ROAS movement attribution"
+    rows = account_map.get("data", {}).get("insights_per_ad_monthly") or []
+    ptype = purchase_type(rows)
+    if not rows or not ptype:
+        return f"{title}\n\nNo per-ad purchase value in this data pull, so ROAS movement cannot be attributed.\n"
+    by_month = defaultdict(lambda: defaultdict(lambda: {"spend": 0.0, "val": 0.0}))
+    for r in rows:
+        m, ad = (r.get("date_start") or r.get("month") or "")[:7], r.get("ad_id")
+        if not m or not ad:
+            continue
+        by_month[m][ad]["spend"] += float(r.get("spend") or 0)
+        by_month[m][ad]["val"] += get_purchase_value(r, ptype)
+    spend = {m: sum(c["spend"] for c in mm.values()) for m, mm in by_month.items()}
+    value = {m: sum(c["val"] for c in mm.values()) for m, mm in by_month.items()}
+    max_spend = max(spend.values()) if spend else 0
+    material = sorted(m for m in by_month if spend[m] >= 0.10 * max_spend and value[m] > 0)
+    if len(material) < 2:
+        return f"{title}\n\nNot enough material monthly history with purchase value for an attribution.\n"
+    recent = material[-1]
+    baseline = max([m for m in material if m != recent], key=lambda m: value[m] / spend[m])
+    S0, S1 = spend[baseline], spend[recent]
+    R0, R1 = value[baseline] / S0, value[recent] / S1
+    m0, m1 = by_month[baseline], by_month[recent]
+    within = realloc = entry = exit_ = 0.0
+    n_common = n_entry = n_exit = 0
+    for ad in set(m0) | set(m1):
+        s0, v0 = m0.get(ad, {}).get("spend", 0.0), m0.get(ad, {}).get("val", 0.0)
+        s1, v1 = m1.get(ad, {}).get("spend", 0.0), m1.get(ad, {}).get("val", 0.0)
+        w0, w1 = s0 / S0, s1 / S1
+        r0, r1 = (v0 / s0 if s0 else 0.0), (v1 / s1 if s1 else 0.0)
+        if s0 > 0 and s1 > 0:
+            n_common += 1
+            within += w0 * (r1 - r0)
+            realloc += (w1 - w0) * (r0 - R0) + (w1 - w0) * (r1 - r0)
+        elif s1 > 0:
+            n_entry += 1
+            entry += w1 * (r1 - R0)
+        elif s0 > 0:
+            n_exit += 1
+            exit_ += w0 * (r0 - R0)
+    comp = {
+        "Within-ad change (same ads, different return)": within,
+        "Mix shift (spend reallocation)": realloc,
+        "New-creative entry": entry,
+        "Paused-ad exit": -exit_,
+    }
+    d = R1 - R0
+    arrow = "down" if d < 0 else ("up" if d > 0 else "flat")
+    lines = [
+        f"ROAS moved from {R0:.2f} ({baseline}, best at scale) to {R1:.2f} ({recent}), {arrow} {abs(d):.2f}. "
+        f"Matched on ad_id across {n_common} continuing ads, {n_entry} new, {n_exit} paused (material ads).",
+        "Each source's contribution to that change, in ROAS points (negative pulled ROAS down):",
+    ]
+    ordered = sorted(comp.items(), key=lambda kv: (-abs(kv[1]), kv[0]))
+    table = md_table(["Source", "Contribution to ROAS change"], [[k, "0.00" if abs(v) < 0.005 else f"{v:+.2f}"] for k, v in ordered])
+    if d < 0:
+        worst = min(comp.items(), key=lambda kv: kv[1])[0]
+        reads = {
+            "Within-ad change (same ads, different return)": "the ads that kept running returned less per dollar (fatigue, or smaller orders).",
+            "Mix shift (spend reallocation)": "spend moved toward lower-ROAS ads, not that any single ad decayed.",
+            "New-creative entry": "newly launched ads are returning less than the bar they joined.",
+            "Paused-ad exit": "high-ROAS ads were turned off and not replaced at the same return.",
+        }
+        lines.append(f"Dominant source: **{worst}** ({reads[worst]})")
+    else:
+        lines.append("ROAS held or improved over the window; no decline to attribute.")
+    return f"{title}\n\n" + "\n".join(lines) + "\n\n" + table + "\n"
+
+
+def render(account_map):
+    out = _render_cpa(account_map)
+    from sections._funnel import value_mode
+    if value_mode(account_map)["on"]:
+        out += "\n" + _render_roas(account_map)
+    return out
