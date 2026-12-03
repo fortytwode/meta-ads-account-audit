@@ -19,6 +19,7 @@ from _shared import load_credentials  # noqa: E402
 import pull_data  # noqa: E402
 import auto_detect  # noqa: E402
 import anomaly_detector  # noqa: E402
+import creative_summary  # noqa: E402
 
 logger = logging.getLogger("account-audit")
 
@@ -105,6 +106,24 @@ def run_phase_1(client_id: str) -> Path:
     logger.info("[12/12] per-ad monthly insights (12mo)")
     insights_per_ad_monthly = pull_data.pull_per_ad_monthly(ad_account_id, token, months=12)
     logger.info("  -> %d ad-month rows", len(insights_per_ad_monthly))
+    per_ad_monthly_full = insights_per_ad_monthly  # every ad that delivered; summarized below
+
+    # Reach, frequency and the audience / delivery breakdowns. Each is optional:
+    # if Meta rejects one for this account, record why and carry on.
+    logger.info("[+] reach and frequency by month (6mo, account + campaign)")
+    try:
+        reach_monthly = pull_data.pull_reach_monthly(ad_account_id, token, months=6)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("reach pull failed: %s", e)
+        reach_monthly = {"error": str(e)[:300]}
+    breakdowns = {}
+    for name, spec in pull_data.BREAKDOWNS.items():
+        logger.info("[+] breakdown: %s (3mo)", name)
+        try:
+            breakdowns[name] = pull_data.pull_breakdown_monthly(ad_account_id, token, spec, months=3)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("breakdown %s failed: %s", name, e)
+            breakdowns[name] = {"error": str(e)[:300]}
     # Material gate: keep only ads that matter, to bound stored size on large accounts.
     # An ad is material if its 12mo spend is >= 0.5% of account spend; cap at top 300 by spend.
     from collections import defaultdict as _dd
@@ -151,6 +170,11 @@ def run_phase_1(client_id: str) -> Path:
         currency=account_meta.get("currency") or "USD",
     )
     logger.info("  -> %s", velocity_threshold)
+
+    logger.info("Summarizing creative volume, format mix, freshness and video attention")
+    creative_summary_data = creative_summary.build(
+        per_ad_monthly_full, ads_meta, primary["primary_event"] if primary else None
+    )
 
     window = auto_detect.derive_window(
         audit_date,
@@ -209,7 +233,10 @@ def run_phase_1(client_id: str) -> Path:
             "structure_daily_120d": structure_daily,
             "insights_per_ad_monthly": insights_per_ad_monthly,
             "activities_24mo": activities,
+            "reach_monthly": reach_monthly,
+            "breakdowns": breakdowns,
         },
+        "creative_summary": creative_summary_data,
     }
     # Detected funnel spec: the single source sections read for the optimization
     # event, funnel chain, and currency (so no section hardcodes "trial"/"install").

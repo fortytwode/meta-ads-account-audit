@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 
 META_API_VERSION = "v21.0"
 META_BASE = f"https://graph.facebook.com/{META_API_VERSION}"
+MAX_RETRIES = 6
 
 # Repo root (the directory containing this file). Override with AUDIT_ROOT if needed.
 ROOT = Path(os.environ.get("AUDIT_ROOT") or Path(__file__).resolve().parent)
@@ -45,16 +46,31 @@ def paginate(url: str, params: dict, max_pages: int = 50, timeout: int = 60) -> 
     out: list[dict] = []
     pages = 0
     backoff = 1
+    failures = 0  # consecutive failed attempts on the current page
     while url and pages < max_pages:
         try:
             r = requests.get(url, params=params, timeout=timeout)
             if r.status_code == 429 or (500 <= r.status_code < 600):
+                failures += 1
+                if failures > MAX_RETRIES:
+                    raise RuntimeError(f"Meta API kept returning {r.status_code}; gave up after {MAX_RETRIES} retries")
                 logger.warning("Meta API %s, retrying in %ds", r.status_code, backoff)
                 time.sleep(backoff)
                 backoff = min(backoff * 2, 16)
                 continue
+            if r.status_code == 400:
+                # A 400 is a request Meta will never accept (bad field, no permission):
+                # surface Meta's own message instead of retrying.
+                try:
+                    msg = r.json().get("error", {}).get("message", "")
+                except ValueError:
+                    msg = ""
+                raise RuntimeError(f"Meta API rejected the request (400). {msg}")
             r.raise_for_status()
         except requests.exceptions.RequestException as e:
+            failures += 1
+            if failures > MAX_RETRIES:
+                raise
             logger.warning(
                 "Request error (%s), retrying in %ds",
                 e.__class__.__name__,
@@ -62,9 +78,8 @@ def paginate(url: str, params: dict, max_pages: int = 50, timeout: int = 60) -> 
             )
             time.sleep(backoff)
             backoff = min(backoff * 2, 16)
-            if backoff > 16:
-                raise
             continue
+        failures = 0
         data = r.json()
         if "error" in data:
             raise RuntimeError(f"Meta API error: {data['error']}")
@@ -151,6 +166,11 @@ def months_back_from(today: date, n: int) -> date:
         m += 12
         y -= 1
     return date(y, m, 1)
+
+
+def complete_month_range(today: date, months: int) -> tuple[date, date]:
+    """(first day, last day) spanning the last `months` COMPLETE calendar months."""
+    return months_back_from(today, months), month_start(today) - timedelta(days=1)
 
 
 def fmt_date(d: date) -> str:

@@ -1,0 +1,105 @@
+"""Offline tests for the reach, creative, video and breakdown sections.
+
+No network and no credentials: a small invented account is built in memory.
+    python -m pytest tests -q
+"""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import creative_summary  # noqa: E402
+from sections import reach_frequency, creative_mix, video_attention, breakdowns  # noqa: E402
+
+EVENT = "start_trial_total"
+
+
+def ad_row(ad, month, spend, impr, clicks, trials, plays=0, thru=0):
+    return {"ad_id": ad, "ad_name": f"ad {ad}", "campaign_name": "c1", "month": month, "spend": spend,
+            "impressions": impr, "inline_link_clicks": clicks,
+            "actions": [{"action_type": "video_view", "value": plays}] if plays else [],
+            "conversions": [{"action_type": EVENT, "value": trials}],
+            "video_thruplay_watched_actions": [{"action_type": "video_view", "value": thru}] if thru else []}
+
+
+def account():
+    months = ["2026-08", "2026-09", "2026-10"]
+    rows = []
+    for i, mo in enumerate(months):
+        rows.append(ad_row("v1", mo, 1000, 100000, 1000, [50, 40, 32][i], plays=40000, thru=8000))  # CPA rises
+        rows.append(ad_row("s1", mo, 500, 80000, 600, 30))
+    rows.append(ad_row("v2", "2026-10", 100, 30000, 300, 10, plays=9000, thru=900))
+    rows.append(ad_row("m1", "2026-10", 50, 20000, 100, 5, plays=200))  # 1% plays -> mixed
+    ads_meta = [{"id": "v1", "created_time": "2026-07-15T00:00:00"}, {"id": "s1", "created_time": "2026-08-02T00:00:00"},
+                {"id": "v2", "created_time": "2026-10-05T00:00:00"}]  # m1 has no creation date
+    cs = creative_summary.build(rows, ads_meta, EVENT)
+    conv = lambda n: [{"action_type": EVENT, "value": n}]  # noqa: E731
+    reach = {"account": [
+        {"month": "2026-08", "spend": 1500, "reach": 100000, "frequency": 1.5, "cpm": 10, "conversions": conv(80)},
+        {"month": "2026-10", "spend": 3000, "reach": 110000, "frequency": 2.4, "cpm": 11, "conversions": conv(77)}],
+        "campaign": [{"campaign_id": "1", "campaign_name": "c1", "month": "2026-10", "spend": 3000,
+                      "reach": 110000, "frequency": 2.4}]}
+    bd = {"age_gender": [{"month": "2026-10", "age": "25-34", "gender": "female", "spend": 900, "impressions": 90000,
+                          "inline_link_clicks": 900, "conversions": conv(40)},
+                         {"month": "2026-10", "age": "35-44", "gender": "male", "spend": 100, "impressions": 9000,
+                          "inline_link_clicks": 50, "conversions": conv(3)}],
+          "country": {"error": "not permitted"},
+          "placement": [],
+          "platform": [{"month": "2026-10", "publisher_platform": "facebook", "spend": 1000, "impressions": 1000}],
+          "device": [{"month": "2026-10", "impression_device": "iphone", "spend": 700, "impressions": 70000,
+                      "inline_link_clicks": 700}]}
+    return {"account_meta": {"currency": "USD"}, "creative_summary": cs,
+            "funnel_spec": {"primary_event": EVENT, "primary_label": "trial", "currency": "USD"},
+            "data": {"reach_monthly": reach, "breakdowns": bd}}, cs
+
+
+def test_format_classification():
+    assert creative_summary.classify_format(1000, 400) == "Video"
+    assert creative_summary.classify_format(1000, 0) == "Static"
+    assert creative_summary.classify_format(1000, 10) == "Mixed or unclear"
+
+
+def test_summary_counts_launches_and_cohorts():
+    _, cs = account()
+    assert cs["format_counts"] == {"Video": 2, "Static": 1, "Mixed or unclear": 1}
+    assert cs["launches"]["2026-10"]["Video"] == 1            # v2
+    assert cs["launches"]["2026-08"]["Static"] == 1           # s1
+    assert cs["launched_before_window"] == 1                  # v1, created in July
+    oct_ = cs["cohorts"]["2026-10"]
+    assert oct_["this_month"] == 150 and oct_["1_2_months"] == 500 and oct_["3_plus_months"] == 1000
+    assert cs["cohorts"]["2026-08"]["this_month"] == 500      # s1; v1 is one month old
+    assert abs(sum(oct_.values()) - 1650) < 0.01
+
+
+def test_fatigue_flags_rising_cpa_with_volume():
+    _, cs = account()
+    by = {a["name"]: a for a in cs["fatigue"]}
+    assert by["ad v1"]["flagged"] is True      # 20 -> 25 -> 31 with 30+ trials each month
+    assert by["ad s1"]["flagged"] is False     # flat
+
+
+def test_video_rates():
+    _, cs = account()
+    v1 = next(v for v in cs["video"] if v["name"] == "ad v1")
+    assert round(v1["hook"], 2) == 0.40 and round(v1["hold"], 2) == 0.20
+
+
+def test_sections_render_and_caveats():
+    am, _ = account()
+    r = reach_frequency.render(am)
+    assert "repeat exposure" in r and "cannot be added" in r
+    c = creative_mix.render(am)
+    assert "New ads launched per month" in c and "FLAG" in c and "Mixed (spend)" in c
+    v = video_attention.render(am)
+    assert "40.0%" in v and "20.0%" in v
+    b = breakdowns.render(am)
+    assert "(low volume)" in b                       # 3 trials
+    assert "Not available: not permitted" in b       # country failed, others still render
+    assert "This is not zero results." in b          # device and platform have spend, no conversions
+    assert "—" not in (r + c + v + b)
+
+
+def test_missing_data_does_not_crash():
+    am = {"account_meta": {}, "data": {}, "funnel_spec": {}}
+    for mod in (reach_frequency, creative_mix, video_attention, breakdowns):
+        assert mod.render(am).startswith("## ")

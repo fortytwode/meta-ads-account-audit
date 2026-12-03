@@ -8,6 +8,7 @@ from datetime import date, timedelta
 
 from _shared import (
     META_BASE,
+    complete_month_range,
     paginate,
     month_start,
     months_back_from,
@@ -45,7 +46,7 @@ def pull_lifetime_monthly_account(ad_account_id: str, token: str, months: int = 
         else:
             me = date(ms.year, ms.month + 1, 1)
         # Cap at today
-        until = min(me, today)
+        until = min(me - timedelta(days=1), today)  # `until` is inclusive
         if ms >= today:
             continue
         rows = paginate(
@@ -75,7 +76,7 @@ def pull_per_objective_monthly(ad_account_id: str, token: str, months: int = 12)
             me = date(ms.year + 1, 1, 1)
         else:
             me = date(ms.year, ms.month + 1, 1)
-        until = min(me, today)
+        until = min(me - timedelta(days=1), today)  # `until` is inclusive
         if ms >= today:
             continue
         # Pull campaign-level for the month, then aggregate by objective downstream
@@ -240,7 +241,7 @@ def pull_per_ad_monthly(ad_account_id: str, token: str, months: int = 12) -> lis
             me = date(ms.year + 1, 1, 1)
         else:
             me = date(ms.year, ms.month + 1, 1)
-        until = min(me, today)
+        until = min(me - timedelta(days=1), today)  # `until` is inclusive
         if ms >= today:
             continue
         try:
@@ -250,7 +251,7 @@ def pull_per_ad_monthly(ad_account_id: str, token: str, months: int = 12) -> lis
                     "access_token": token,
                     "level": "ad",
                     "time_range": json.dumps({"since": fmt_date(ms), "until": fmt_date(until)}),
-                    "fields": "ad_id,ad_name,adset_id,campaign_id,campaign_name,spend,impressions,actions,conversions,date_start,date_stop",
+                    "fields": "ad_id,ad_name,adset_id,campaign_id,campaign_name,spend,impressions,inline_link_clicks,actions,conversions,video_thruplay_watched_actions,date_start,date_stop",
                     "limit": 500,
                 },
                 max_pages=50,
@@ -298,3 +299,65 @@ def pull_activities(ad_account_id: str, token: str, days: int = 730) -> list[dic
             )
         chunk_start = chunk_end + timedelta(days=1)
     return out
+
+
+def pull_reach_monthly(ad_account_id: str, token: str, months: int = 6) -> dict:
+    """Reach and frequency by calendar month, at account level and at campaign level.
+
+    Reach is deduplicated by Meta at the level requested, so the account rows are
+    true account-wide reach. Rows must never be added together across campaigns
+    or months.
+    """
+    since, until = complete_month_range(date.today(), months)
+    out = {}
+    for level in ("account", "campaign"):
+        fields = "spend,impressions,reach,frequency,cpm,actions,conversions,date_start,date_stop"
+        if level == "campaign":
+            fields = "campaign_id,campaign_name," + fields
+        rows = paginate(
+            f"{META_BASE}/{ad_account_id}/insights",
+            {
+                "access_token": token,
+                "level": level,
+                "time_increment": "monthly",
+                "time_range": json.dumps({"since": fmt_date(since), "until": fmt_date(until)}),
+                "fields": fields,
+                "limit": 500,
+            },
+            max_pages=40,
+        )
+        for r in rows:
+            r["month"] = (r.get("date_start") or "")[:7]
+        out[level] = rows
+    return out
+
+
+# name -> Meta `breakdowns` value. Each is one account-level call.
+BREAKDOWNS = {
+    "age_gender": "age,gender",
+    "country": "country",
+    "placement": "publisher_platform,platform_position",
+    "platform": "publisher_platform",
+    "device": "impression_device",
+}
+
+
+def pull_breakdown_monthly(ad_account_id: str, token: str, breakdowns: str, months: int = 3) -> list[dict]:
+    """Account-level insights by calendar month for one breakdown (for example "age,gender")."""
+    since, until = complete_month_range(date.today(), months)
+    rows = paginate(
+        f"{META_BASE}/{ad_account_id}/insights",
+        {
+            "access_token": token,
+            "level": "account",
+            "breakdowns": breakdowns,
+            "time_increment": "monthly",
+            "time_range": json.dumps({"since": fmt_date(since), "until": fmt_date(until)}),
+            "fields": "spend,impressions,inline_link_clicks,actions,conversions,date_start,date_stop",
+            "limit": 500,
+        },
+        max_pages=40,
+    )
+    for r in rows:
+        r["month"] = (r.get("date_start") or "")[:7]
+    return rows
