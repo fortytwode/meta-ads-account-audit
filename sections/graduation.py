@@ -195,7 +195,7 @@ def _test_to_scale_block(account_map: dict) -> str:
         if tm != DASH and sm != DASH and sm >= tm:
             lag = f"{(int(sm[:4])*12+int(sm[5:7])) - (int(tm[:4])*12+int(tm[5:7]))}mo"
         grad_rows.append([bc[:40], tm, sm, lag, fmt_money(sp / ev, currency) if ev else DASH]
-                         + ([f"{value_by.get(bc, 0) / sp:.2f}" if sp else DASH] if show_value else []))
+                         + ([f"{value_by.get(bc, 0) / sp:.2f}" if sp and ptype else DASH] if show_value else []))
     grad_table = md_table(
         ["Graduated concept", "First tested", "Graduated", "Lag", f"{label.capitalize()} CPA (30d, scaling)"]
         + (["ROAS (30d, scaling)"] if show_value else []),
@@ -292,7 +292,7 @@ def _trajectory_graduation_block(account_map: dict) -> str:
         if tm != DASH and sm != DASH and sm >= tm:
             lag = f"{(int(sm[:4])*12+int(sm[5:7])) - (int(tm[:4])*12+int(tm[5:7]))}mo"
         grad_rows.append([bc[:40], tm, sm, lag, fmt_money(sp / ev, currency) if ev else DASH]
-                         + ([f"{val_at_scale.get(bc, 0) / sp:.2f}" if sp else DASH] if show_value else []))
+                         + ([f"{val_at_scale.get(bc, 0) / sp:.2f}" if sp and ptype else DASH] if show_value else []))
     grad_table = md_table(
         ["Graduated concept", "First launched", "Reached scale", "Lag", f"{label.capitalize()} CPA (at scale)"]
         + (["ROAS (at scale)"] if show_value else []),

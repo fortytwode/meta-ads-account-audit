@@ -6,8 +6,8 @@ account-wide reach per month. Nothing here is ever summed across campaigns or
 months, because reach does not add.
 """
 from sections._helpers import md_table, fmt_money, fmt_int, fmt_pct_delta, DASH
-from sections._funnel import get_funnel_spec
-from _shared import get_event_value
+from sections._funnel import get_funnel_spec, value_mode
+from _shared import get_event_value, get_purchase_value
 
 HEADER = "## Reach and frequency"
 
@@ -19,7 +19,7 @@ def _f(v):
         return 0.0
 
 
-def _row(r, event, currency):
+def _row(r, event, currency, ptype=None):
     spend, reach = _f(r.get("spend")), _f(r.get("reach"))
     events = get_event_value(r, event) if event else 0
     return [
@@ -29,7 +29,8 @@ def _row(r, event, currency):
         f"{_f(r.get('frequency')):.2f}" if r.get("frequency") else DASH,
         fmt_money(_f(r.get("cpm")), currency) if r.get("cpm") else DASH,
         fmt_money(spend / events, currency) if events else DASH,
-    ]
+    ] + ([f"{get_purchase_value(r, ptype) / spend:.2f}" if spend and get_purchase_value(r, ptype) else DASH]
+         if ptype else [])
 
 
 def _base_month(acct):
@@ -75,11 +76,13 @@ def render(account_map: dict) -> str:
     fs = get_funnel_spec(account_map)
     event, currency = fs.get("primary_event"), fs.get("currency") or "USD"
     label = fs.get("primary_label") or "conversion"
+    vm = value_mode(account_map)
+    ptype = vm["purchase_type"] if vm["on"] else None
     out = [HEADER, "",
            "Account-wide reach by calendar month, deduplicated by Meta. Reach cannot be added across "
            "campaigns or months, so nothing below is a sum.", "",
-           md_table(["Month", "Spend", "Reach", "Frequency", "CPM", f"Cost per {label}"],
-                    [_row(r, event, currency) for r in acct]), ""]
+           md_table(["Month", "Spend", "Reach", "Frequency", "CPM", f"Cost per {label}"] + (["ROAS"] if ptype else []),
+                    [_row(r, event, currency, ptype) for r in acct]), ""]
     # Compare the earliest month with material spend against the latest one.
     base = _base_month(acct) if len(acct) >= 2 else None
     if base:

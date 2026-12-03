@@ -155,7 +155,10 @@ def render(account_map: dict) -> str:
     months = _trailing_12_months(today)
     show_value = value_mode(account_map)["on"]
     ptype = purchase_type(rows) if show_value else None
-    first_value_month = min((k[1] for k, d in by_om.items() if ptype and d["values"].get(ptype, 0) > 0), default="9999")
+    first_value_by_obj: dict[str, str] = {}
+    for (o_, m_), d_ in by_om.items():
+        if ptype and d_["values"].get(ptype, 0) > 0:
+            first_value_by_obj[o_] = min(m_, first_value_by_obj.get(o_, "9999"))
 
     sections = [header, "", note]
     # Pre-group rows by objective for the data-driven fallback
@@ -198,7 +201,7 @@ def render(account_map: dict) -> str:
             if show_value:
                 value = d["values"].get(ptype, 0) if ptype else 0
                 roas = value / spend if spend else None
-                if m < first_value_month:
+                if m < first_value_by_obj.get(obj, "9999"):
                     # Before value reporting started: unknown, not zero.
                     table_rows[-1] += [DASH, DASH, DASH]
                     roas = None

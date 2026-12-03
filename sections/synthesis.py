@@ -53,24 +53,34 @@ def _tldr(account_map: dict) -> str:
         ms = rf["recent_months"]
         line = f"**ROAS {rf['recent_roas']:.2f}** over {ms[0]} to {ms[-1]}"
         if rf["prior_roas"] is not None:
-            line += f" (it was {rf['prior_roas']:.2f} over the three months before)"
+            pm = rf["prior_months"]
+            line += f" (it was {rf['prior_roas']:.2f} over {pm[0]} to {pm[-1]})"
         line += "."
         d = rf["decomposition"]
-        if d:
-            helped = "helped" if d["moves"][d["biggest"]] > 0 else "hurt"
-            line += (f" From {d['base']['month']} to {d['last']['month']} the largest lever was "
-                     f"{_roas.LEVER_WORDS[d['biggest']]}, which {helped}.")
+        if d and d["driver"]:
+            line += (f" ROAS {'fell' if d['fell'] else 'rose'} from {d['base']['roas']:.2f} ({d['base']['month']}) to "
+                     f"{d['last']['roas']:.2f} ({d['last']['month']}), mainly through {_roas.LEVER_WORDS[d['driver']]}.")
         if rf["recent_purchases"] < 30:
             line += " Fewer than 30 purchases in this window: directional only."
         bullets.insert(0, line)
         mg = rf["marginal"]
         if mg and not mg["low_volume"] and mg["average"]:
             if mg["value"] <= 0:
-                bullets.insert(1, f"**The latest budget increase ({mg['prev']} to {mg['month']}) added no revenue.** "
+                what = "came with lower revenue" if mg["revenue_fell"] else "added no revenue"
+                bullets.insert(1, f"**The latest budget increase ({mg['prev']} to {mg['month']}) {what}.** "
                                   f"Average ROAS that month was {mg['average']:.2f}.")
             elif mg["value"] < mg["average"] * 0.7:
                 bullets.insert(1, f"**Each added dollar from {mg['prev']} to {mg['month']} returned "
                                   f"{mg['value']:.2f}**, against an average ROAS of {mg['average']:.2f} that month.")
+
+    from sections import attribution as _attr
+    if _attr.is_mixed(account_map):
+        top = _attr.settings_in_use(account_map)[:2]
+        bullets.append(
+            f"**Mixed attribution settings**: {top[0]['label']} on {top[0]['share'] * 100:.0f}% of spend, "
+            f"{top[1]['label']} on {top[1]['share'] * 100:.0f}%. Compare campaigns only where the setting matches "
+            "(see Attribution)."
+        )
 
     return "## TL;DR\n\n" + "\n".join(f"- {b}" for b in bullets) + "\n"
 
@@ -147,24 +157,26 @@ def _recommendations(account_map: dict) -> str:
                     f"account, on {c['share'] * 100:.0f}% of {month} spend. Raise in steps and watch marginal ROAS.")
         mg = rf["marginal"]
         if mg and not mg["low_volume"] and mg["average"] and mg["value"] < mg["average"] * 0.7:
-            got = ("added no revenue" if mg["value"] <= 0
+            got = ("came with lower revenue" if mg["revenue_fell"] else "added no revenue" if mg["value"] <= 0
                    else f"returned {mg['value']:.2f} per added dollar")
             value_recs.append(
                 f"Hold further budget increases until marginal ROAS recovers: the {mg['prev']} to {mg['month']} "
                 f"increase {got}, against an average ROAS of {mg['average']:.2f}.")
         if rf["spend_traps"]:
+            proven = all(tr["purchases"] >= 30 for tr in rf["spend_traps"])
             value_recs.append(
-                f"Cut or rework the {len(rf['spend_traps'])} ad(s) holding at least 2% of spend at under half the "
-                "window's ROAS (listed under Revenue and ROAS).")
+                f"{'Cut or rework' if proven else 'Review'} the {len(rf['spend_traps'])} ad(s) holding at least 2% "
+                "of spend at under half the window's ROAS (listed under Revenue and ROAS)."
+                + ("" if proven else " Some have few purchases, so confirm before cutting."))
         d = rf["decomposition"]
-        if d and d["moves"][d["biggest"]] < 0:
+        if d and d["fell"] and d["driver"]:
             fix = {"Average order value": "check discounting, product mix and which offers the ads lead with",
                    "Conversion rate (purchases / link clicks)": "check what happens after the click: landing page, "
                                                                 "price, checkout and stock",
                    "Link CTR": "refresh creative: fewer people are clicking",
-                   "CPM": "check audience and placement mix: impressions cost more"}[d["biggest"]]
+                   "CPM": "check audience and placement mix: impressions cost more"}[d["driver"]]
             value_recs.append(
-                f"ROAS fell mainly through {_roas.LEVER_WORDS[d['biggest']]} ({d['base']['month']} to {d['last']['month']}): {fix}.")
+                f"ROAS fell mainly through {_roas.LEVER_WORDS[d['driver']]} ({d['base']['month']} to {d['last']['month']}): {fix}.")
         recs = value_recs + recs
 
     intro = (
@@ -221,6 +233,11 @@ def _open_questions(account_map: dict) -> str:
     return f"## Open questions for the team\n\n{body}\n"
 
 
+def _vm_on(account_map: dict) -> bool:
+    from sections._funnel import value_mode
+    return value_mode(account_map)["on"]
+
+
 def _methodology(account_map: dict) -> str:
     naming_ad = account_map.get("naming_convention", {}).get("ads", {})
     naming_camp = account_map.get("naming_convention", {}).get("campaigns", {})
@@ -239,6 +256,9 @@ def _methodology(account_map: dict) -> str:
                 else "not truncated"
             ),
         ],
+        ["Attribution basis", "each ad set's own attribution setting (as in Ads Manager); see Attribution"],
+        ["Audited on", "ROAS and cost per event (purchase value is reported)" if _vm_on(account_map)
+         else "cost per event (purchase value not reported, or under 10% of spend)"],
         ["Per-objective window", "12 months"],
         ["Per-campaign / per-adset window", "90 days"],
         ["Structure-over-time window", "120 days, daily ad-set-level delivery rows"],

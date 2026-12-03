@@ -32,7 +32,8 @@ def _series_for_metric(monthly_rows: list[dict], metric_key: str, primary_event_
         elif metric_key == "purchase_value":
             out.append((month, get_purchase_value(r, value_type)))
         elif metric_key == "roas":
-            out.append((month, get_purchase_value(r, value_type) / spend if spend > 0 else 0.0))
+            if spend > 0:  # a paused month has no ROAS; it is not a ROAS of zero
+                out.append((month, get_purchase_value(r, value_type) / spend))
         elif metric_key == "primary_event_count":
             # Meta reports the same event under actions or conversions depending on the account.
             v = get_event_value(r, primary_event_name) if primary_event_name else 0.0

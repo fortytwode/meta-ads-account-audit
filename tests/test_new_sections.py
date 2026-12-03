@@ -303,3 +303,49 @@ def test_summary_sections_lead_with_roas_only_for_value_accounts():
         r["action_values"] = []
     for text in (synthesis.render_top(am), hypotheses.render(am), lifetime_view.render(am), current_state.render(am)):
         assert "ROAS" not in text
+
+
+def test_driver_matches_direction_of_roas():
+    from sections import roas, synthesis, hypotheses
+    # Order value and conversion rate up, CTR down the most, ROAS still up: CTR must not be named the driver.
+    monthly = [_value_month("2026-08", 1000, 2000, 40, 4000, 100000),     # ROAS 2.00, AOV 50, CVR 1.0%, CTR 4.0%
+               _value_month("2026-09", 1000, 2640, 44, 2000, 100000)]     # ROAS 2.64, AOV 60, CVR 2.2%, CTR 2.0%
+    am = {"account_meta": {"currency": "USD"}, "objectives": [], "anomalies": [],
+          "data": {"insights_lifetime_monthly": monthly}}
+    d = roas.facts(am)["decomposition"]
+    assert d["fell"] is False and d["driver"] == "Conversion rate (purchases / link clicks)"
+    top, h = synthesis.render_top(am), hypotheses.render(am)
+    assert "ROAS fell" not in top and "refresh creative" not in top
+    assert "ROAS rise from 2.00 (2026-08) to 2.64 (2026-09) is driven mainly by conversion rate" in h
+    assert "three months before" not in top and "it was" not in top       # only two months: no prior window
+
+
+def test_paused_month_is_not_a_roas_collapse():
+    import anomaly_detector
+    rows = [_value_month(f"2026-{m:02d}", 1000, 2000, 40, 2000, 100000) for m in range(1, 9)]
+    rows[4]["spend"], rows[4]["action_values"], rows[4]["actions"] = 0, [], []
+    found = anomaly_detector.detect(rows, value_type="omni_purchase")
+    assert not any(a["metric"] == "roas" for a in found)
+
+
+def test_attribution_section_settings_and_windows():
+    from sections import attribution
+    def adset(i, spec):
+        return {"id": i, "attribution_spec": spec}
+    click7 = [{"event_type": "CLICK_THROUGH", "window_days": 7}, {"event_type": "VIEW_THROUGH", "window_days": 1}]
+    click1 = [{"event_type": "CLICK_THROUGH", "window_days": 1}]
+    win = [{"spend": 1000, "date_start": "2026-09-01", "date_stop": "2026-11-30",
+            "conversions": [{"action_type": EVENT, "value": "120", "1d_click": "60", "7d_click": "100", "1d_view": "20"}]}]
+    am = {"account_meta": {"currency": "USD"},
+          "funnel_spec": {"primary_event": EVENT, "primary_label": "trial", "currency": "USD"},
+          "data": {"adsets_meta": [adset("a", click7), adset("b", click1)],
+                   "insights_per_adset_30d": [{"adset_id": "a", "spend": 700}, {"adset_id": "b", "spend": 300}],
+                   "attribution_windows": win}}
+    out = attribution.render(am)
+    assert "| 7-day click, 1-day view | 1 | $700 | 70% |" in out and "| 1-day click | 1 | $300 | 30% |" in out
+    assert "**Mixed settings.**" in out and attribution.is_mixed(am)
+    assert "| 1-day click | 60 | $17 |" in out and "| 7-day click | 100 | $10 |" in out and "| 1-day view | 20 | $50 |" in out
+    assert "60% of 7-day-click trials happen within a day" in out and "view-through adds 20%" in out
+    am["data"]["insights_per_adset_30d"] = [{"adset_id": "a", "spend": 950}, {"adset_id": "b", "spend": 50}]
+    assert not attribution.is_mixed(am) and "One setting carries the account" in attribution.render(am)
+    assert attribution.render({"account_meta": {}, "data": {}}).startswith("## Attribution")   # old maps still render

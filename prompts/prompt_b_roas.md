@@ -51,6 +51,16 @@ FIRST, before writing anything:
 - Every file is a different cut of the SAME spend. Never add figures across files.
   Take totals from the ad-by-month file, and say so if another file's total differs
   from it by more than 2%.
+- ATTRIBUTION: every result depends on the attribution window it was counted on. If
+  the data has an "Attribution setting" column (or the connector returns each ad
+  set's attribution setting), list the settings in use and their share of spend in
+  the DATA CHECK. If more than one setting holds at least 10% of spend, say so, and
+  only compare campaigns, ad sets and ads that share a setting: a shorter window or
+  no view-through shows fewer conversions and a lower return for the same real
+  performance. If the setting is not in the data, say the figures use whatever
+  attribution Ads Manager applied (each ad set's own setting by default) and that
+  you could not check it. If a connector is in use, pull results on each ad set's
+  own attribution setting.
 - Use LINK CLICKS, not "Clicks (all)", for every CTR and click-based rate.
 - "Top 1% of ads" always means at least one ad. With fewer than 100 ads, report the
   top 1, top 5 and top 10 ads instead of percentages.

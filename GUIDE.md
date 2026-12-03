@@ -59,10 +59,11 @@ Three things to know:
 3. Click the **Ads** tab (so each row is one ad). Clear any filters and untick any selected rows, or only those rows export.
 4. Set the column preset to **Performance and Clicks** (Columns menu, preset dropdown). It carries reach, frequency, impressions, link clicks, CTR, CPM and amount spent. The plain **Performance** preset leaves out clicks and CTR.
 5. Add two video columns: in Customize Columns, turn on **3-second video plays** and **ThruPlays**. This is how the audit tells video from static, and how it works out hook and hold rates.
-6. Optional, for a sharper read: if Customize Columns shows **Ad ID** and **Date created**, turn them on. Ad ID keeps two ads with the same name apart. Date created gives the audit a closer launch date.
-7. **If you are using Prompt B (ROAS / value):** also turn on **Purchases**, **Purchases conversion value** and **Purchase ROAS (return on ad spend)**. Your account may label these with **Website** or **Mobile app** in front. Without a value column, a ROAS audit cannot run.
-8. Set **Breakdown: By Time, Month**.
-9. Click the **export / download** button above the table and save as **CSV**.
+6. Turn on **Attribution setting** in Customize Columns. Results depend on the attribution window, and this tells the audit which window each row was counted on.
+7. Optional, for a sharper read: if Customize Columns shows **Ad ID** and **Date created**, turn them on. Ad ID keeps two ads with the same name apart. Date created gives the audit a closer launch date.
+8. **If you are using Prompt B (ROAS / value):** also turn on **Purchases**, **Purchases conversion value** and **Purchase ROAS (return on ad spend)**. Your account may label these with **Website** or **Mobile app** in front. Without a value column, a ROAS audit cannot run.
+9. Set **Breakdown: By Time, Month**.
+10. Click the **export / download** button above the table and save as **CSV**.
 
 This one file covers spend concentration, the monthly trend, the funnel read, creative concentration, creative volume, format mix, creative freshness (including fatigue), video hook and hold, and anomalies.
 
@@ -94,6 +95,7 @@ This repository is also a Python audit engine. It reads your account through Met
 It goes further than Way 1 and Way 2:
 - ad creation dates from Meta, so launch counts and freshness do not depend on your date range
 - account-wide reach, deduplicated by Meta
+- the attribution settings in use, and the same results counted on each window side by side
 - up to 36 months of history, with change-point detection
 - account structure over time, from daily delivery
 
@@ -154,6 +156,16 @@ FIRST, before writing anything:
 - Every file is a different cut of the SAME spend. Never add figures across files.
   Take totals from the ad-by-month file, and say so if another file's total differs
   from it by more than 2%.
+- ATTRIBUTION: every result depends on the attribution window it was counted on. If
+  the data has an "Attribution setting" column (or the connector returns each ad
+  set's attribution setting), list the settings in use and their share of spend in
+  the DATA CHECK. If more than one setting holds at least 10% of spend, say so, and
+  only compare campaigns, ad sets and ads that share a setting: a shorter window or
+  no view-through shows fewer conversions and a lower return for the same real
+  performance. If the setting is not in the data, say the figures use whatever
+  attribution Ads Manager applied (each ad set's own setting by default) and that
+  you could not check it. If a connector is in use, pull results on each ad set's
+  own attribution setting.
 - Use LINK CLICKS, not "Clicks (all)", for every CTR and click-based rate.
 - "Top 1% of ads" always means at least one ad. With fewer than 100 ads, report the
   top 1, top 5 and top 10 ads instead of percentages.
@@ -430,6 +442,16 @@ FIRST, before writing anything:
 - Every file is a different cut of the SAME spend. Never add figures across files.
   Take totals from the ad-by-month file, and say so if another file's total differs
   from it by more than 2%.
+- ATTRIBUTION: every result depends on the attribution window it was counted on. If
+  the data has an "Attribution setting" column (or the connector returns each ad
+  set's attribution setting), list the settings in use and their share of spend in
+  the DATA CHECK. If more than one setting holds at least 10% of spend, say so, and
+  only compare campaigns, ad sets and ads that share a setting: a shorter window or
+  no view-through shows fewer conversions and a lower return for the same real
+  performance. If the setting is not in the data, say the figures use whatever
+  attribution Ads Manager applied (each ad set's own setting by default) and that
+  you could not check it. If a connector is in use, pull results on each ad set's
+  own attribution setting.
 - Use LINK CLICKS, not "Clicks (all)", for every CTR and click-based rate.
 - "Top 1% of ads" always means at least one ad. With fewer than 100 ads, report the
   top 1, top 5 and top 10 ads instead of percentages.
@@ -686,6 +708,10 @@ RULES
   rank winners or losers on it.
 - If a section says "Not available" or reports spend with no conversions on a
   breakdown, say so. Never read it as zero results.
+- Results depend on the attribution window. State the settings in use from the
+  "Attribution" section near the top of your audit. If it says "Mixed settings",
+  only compare campaigns, ad sets and ads that share a setting, and say where a
+  finding could be a window effect.
 - If the "Revenue and ROAS" section has a "ROAS by month" table, this is a value
   account: lead with ROAS, revenue and average order value, and use cost per
   purchase as support. A $400 order and a $4 order are not the same event. If that
@@ -732,6 +758,7 @@ The audit opens with a data check, a short list of findings and a scorecard. The
 |---|---|---|
 | Data check | Did the model read my data correctly? | Match the three numbers it lists against Ads Manager before reading on |
 | Scorecard | Where should I look first? | Start with anything marked Problem, then Watch |
+| Attribution | Which window are these results counted on? | If settings are mixed, compare campaigns only where the setting matches |
 | Spend concentration | Is my budget riding on one campaign, or spread across too many small ad sets? | Decide whether that is a choice or an accident |
 | Trend | When did cost or return change, and what did extra budget buy? | Compare the marginal figure with the average: a big gap means the last dollars are working much harder or much less |
 | Funnel read (ROAS decomposition in Prompt B) | Is the change media cost, the creative, or what happens after the click? | Send the problem to the right team: media, creative or product |

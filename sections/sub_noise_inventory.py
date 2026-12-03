@@ -137,7 +137,7 @@ def render(account_map: dict) -> str:
             fmt_money(c["spend_30d"], currency),
             fmt_int(c["events_30d"]) if c["events_30d"] else DASH,
             f"{c['events_per_day']:.2f}",
-            ] + ([f"{c['value_30d'] / c['spend_30d']:.2f}" if c["spend_30d"] else DASH] if show_value else [])
+            ] + ([f"{c['value_30d'] / c['spend_30d']:.2f}" if c["spend_30d"] and ptype else DASH] if show_value else [])
               + [_auto_label(c["campaign_name"])])
     if overflow > 0:
         rows.append([

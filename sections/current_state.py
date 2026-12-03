@@ -62,7 +62,7 @@ def render(account_map: dict) -> str:
             fmt_money(o.get("total_spend_30d"), currency),
             fmt_int(o.get("primary_event_count_30d") or 0),
             fmt_money(o.get("blended_cpa_30d"), currency) if o.get("blended_cpa_30d") else DASH,
-        ] + ([fmt_money(o.get("purchase_value_30d"), currency) if o.get("purchase_value_30d") is not None else DASH,
+        ] + ([fmt_money(o.get("purchase_value_30d"), currency) if o.get("roas_30d") is not None else DASH,
               f"{o['roas_30d']:.2f}" if o.get("roas_30d") is not None else DASH] if show_value else []))
 
     table = md_table(

@@ -157,13 +157,13 @@ def render(account_map: dict) -> str:
     if rf["on"]:
         value_h = []
         d = rf["decomposition"]
-        if d:
-            direction = "rise" if d["last"]["roas"] > d["base"]["roas"] else "fall"
+        if d and d["driver"]:
+            direction = "fall" if d["fell"] else "rise"
             value_h.append({
                 "claim": (f"The ROAS {direction} from {d['base']['roas']:.2f} ({d['base']['month']}) to "
-                          f"{d['last']['roas']:.2f} ({d['last']['month']}) is driven mainly by {_roas.LEVER_WORDS[d['biggest']]}."),
+                          f"{d['last']['roas']:.2f} ({d['last']['month']}) is driven mainly by {_roas.LEVER_WORDS[d['driver']]}."),
                 "verdict": "Pending",
-                "rationale": ("Largest of the four levers in the ROAS decomposition. Confirm with one check: hold the "
+                "rationale": ("Largest lever moving the same way as ROAS in the decomposition. Confirm with one check: hold the "
                               "other three levers at their base-month values and see how much of the change remains."),
             })
         cc = rf["campaigns"]
@@ -181,12 +181,16 @@ def render(account_map: dict) -> str:
                 })
         mg = rf["marginal"]
         if mg and mg["average"]:
-            below = mg["value"] < mg["average"] * 0.7
+            ratio = mg["value"] / mg["average"]
+            # One month pair: reject only on a clear shortfall, accept only inside a band.
+            verdict = ("Pending" if mg["low_volume"] else "Rejected" if ratio < 0.7
+                       else "Accepted" if ratio <= 1.3 else "Pending")
             value_h.append({
                 "claim": "Added budget returns about the same per dollar as the existing budget.",
-                "verdict": "Pending" if mg["low_volume"] else ("Rejected" if below else "Accepted"),
+                "verdict": verdict,
                 "rationale": (f"From {mg['prev']} to {mg['month']} "
-                              + ("spend rose and revenue did not, " if mg["value"] <= 0
+                              + ("spend rose and revenue fell, " if mg["revenue_fell"]
+                                 else "spend rose and revenue did not, " if mg["value"] <= 0
                                  else f"each added dollar returned {mg['value']:.2f}, ")
                               + f"against an average ROAS of {mg['average']:.2f}."
                               + (" Low volume: directional only." if mg["low_volume"] else "")),

@@ -20,6 +20,7 @@ FINGERPRINTS = [
     "## TL;DR",
     "## Recommendations (DRAFT)",
     "## Per-track current state",
+    "## Attribution",
     "## Account-level lifetime view",
     "## Per-objective trailing 12-month MoM",
     "## Regime shifts detected",

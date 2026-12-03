@@ -20,7 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from _shared import get_event_value, get_purchase_value, purchase_type  # noqa: E402
+from _shared import get_event_value, get_purchase_value, get_purchases, purchase_type  # noqa: E402
 from sections._helpers import md_table, fmt_money, DASH  # noqa: E402
 from sections._funnel import get_funnel_spec  # noqa: E402
 
@@ -158,18 +158,25 @@ def _render_roas(account_map) -> str:
     if not rows or not ptype:
         return f"{title}\n\nNo per-ad purchase value in this data pull, so ROAS movement cannot be attributed.\n"
     by_month = defaultdict(lambda: defaultdict(lambda: {"spend": 0.0, "val": 0.0}))
+    purchases = defaultdict(float)
     for r in rows:
         m, ad = (r.get("date_start") or r.get("month") or "")[:7], r.get("ad_id")
         if not m or not ad:
             continue
-        by_month[m][ad]["spend"] += float(r.get("spend") or 0)
+        sp = float(r.get("spend") or 0)
+        if sp <= 0:
+            continue  # value with no spend has no ROAS and would break the identity
+        by_month[m][ad]["spend"] += sp
         by_month[m][ad]["val"] += get_purchase_value(r, ptype)
+        purchases[m] += get_purchases(r, ptype)
     spend = {m: sum(c["spend"] for c in mm.values()) for m, mm in by_month.items()}
     value = {m: sum(c["val"] for c in mm.values()) for m, mm in by_month.items()}
     max_spend = max(spend.values()) if spend else 0
-    material = sorted(m for m in by_month if spend[m] >= 0.10 * max_spend and value[m] > 0)
+    # A month counts only with real spend AND at least 30 purchases, so a fluke month cannot be "best".
+    material = sorted(m for m in by_month if spend[m] >= 0.10 * max_spend and value[m] > 0 and purchases[m] >= 30)
     if len(material) < 2:
-        return f"{title}\n\nNot enough material monthly history with purchase value for an attribution.\n"
+        return (f"{title}\n\nNot enough months with real spend and at least 30 purchases to attribute a ROAS "
+                "change.\n")
     recent = material[-1]
     baseline = max([m for m in material if m != recent], key=lambda m: value[m] / spend[m])
     S0, S1 = spend[baseline], spend[recent]
@@ -202,9 +209,12 @@ def _render_roas(account_map) -> str:
     arrow = "down" if d < 0 else ("up" if d > 0 else "flat")
     lines = [
         f"ROAS moved from {R0:.2f} ({baseline}, best at scale) to {R1:.2f} ({recent}), {arrow} {abs(d):.2f}. "
-        f"Matched on ad_id across {n_common} continuing ads, {n_entry} new, {n_exit} paused (material ads).",
+        f"Matched on ad_id across {n_common} continuing ads, {n_entry} new, {n_exit} paused.",
         "Each source's contribution to that change, in ROAS points (negative pulled ROAS down):",
     ]
+    if n_common == 0:
+        lines.append("No ad ran in both months, so the whole change lands on new-creative entry by construction: "
+                     "this says the ad set turned over completely, not which change caused it.")
     ordered = sorted(comp.items(), key=lambda kv: (-abs(kv[1]), kv[0]))
     table = md_table(["Source", "Contribution to ROAS change"], [[k, "0.00" if abs(v) < 0.005 else f"{v:+.2f}"] for k, v in ordered])
     if d < 0:

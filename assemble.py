@@ -13,7 +13,7 @@ from sections import current_state, account_structure, lifetime_view, mom, regim
 from sections import historical_deep_dive, sub_noise_inventory, cadence_views  # noqa: E402
 from sections import graduation, creative, hypotheses, synthesis  # noqa: E402
 from sections import budget_concentration, funnel_decomposition, cpa_attribution  # noqa: E402
-from sections import reach_frequency, creative_mix, video_attention, breakdowns, roas  # noqa: E402
+from sections import reach_frequency, creative_mix, video_attention, breakdowns, roas, attribution  # noqa: E402
 
 logger = logging.getLogger("account-audit.assemble")
 
@@ -35,6 +35,7 @@ def render_audit(account_map_path: Path) -> str:
     # Middle: data sections
     middle = "\n---\n\n".join([
         current_state.render(am),
+        attribution.render(am),
         account_structure.render(am),
         budget_concentration.render(am),
         lifetime_view.render(am),

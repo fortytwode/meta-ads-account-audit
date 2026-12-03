@@ -18,6 +18,14 @@ from _shared import (
 
 logger = logging.getLogger(__name__)
 
+# Results follow each ad set's own attribution setting (click and view windows), the
+# same as Ads Manager's default view. Sent on every insights call so the whole audit
+# is on one consistent basis.
+ATTRIBUTION = {"use_unified_attribution_setting": "true"}
+
+# Windows requested side by side for the sensitivity table.
+ATTRIBUTION_WINDOWS = ["1d_click", "7d_click", "28d_click", "1d_view", "1d_ev"]
+
 # Months whose per-ad pull failed, so the audit can say the month is missing.
 FAILED_AD_MONTHS: list[str] = []
 
@@ -56,6 +64,7 @@ def pull_lifetime_monthly_account(ad_account_id: str, token: str, months: int = 
             f"{META_BASE}/{ad_account_id}/insights",
             {
                 "access_token": token,
+                **ATTRIBUTION,
                 "level": "account",
                 "time_range": json.dumps({"since": fmt_date(ms), "until": fmt_date(until)}),
                 "fields": "spend,impressions,clicks,inline_link_clicks,actions,action_values,conversions,date_start,date_stop",
@@ -87,6 +96,7 @@ def pull_per_objective_monthly(ad_account_id: str, token: str, months: int = 12)
             f"{META_BASE}/{ad_account_id}/insights",
             {
                 "access_token": token,
+                **ATTRIBUTION,
                 "level": "campaign",
                 "time_range": json.dumps({"since": fmt_date(ms), "until": fmt_date(until)}),
                 "fields": "campaign_id,campaign_name,objective,spend,impressions,actions,action_values,conversions",
@@ -121,6 +131,7 @@ def pull_per_campaign_insights(ad_account_id: str, token: str, days: int = 90) -
         f"{META_BASE}/{ad_account_id}/insights",
         {
             "access_token": token,
+            **ATTRIBUTION,
             "level": "campaign",
             "time_range": json.dumps({"since": fmt_date(since), "until": fmt_date(today)}),
             "fields": "campaign_id,campaign_name,spend,impressions,actions,action_values,conversions,objective",
@@ -136,7 +147,7 @@ def pull_adsets_meta(ad_account_id: str, token: str) -> list[dict]:
         f"{META_BASE}/{ad_account_id}/adsets",
         {
             "access_token": token,
-            "fields": "id,name,campaign_id,status,effective_status,bid_strategy,bid_amount,daily_budget,lifetime_budget,optimization_goal,destination_type,billing_event,created_time,start_time,end_time,promoted_object",
+            "fields": "id,name,campaign_id,status,effective_status,bid_strategy,bid_amount,daily_budget,lifetime_budget,optimization_goal,destination_type,billing_event,created_time,start_time,end_time,promoted_object,attribution_spec",
             "limit": 500,
         },
         max_pages=50,
@@ -151,6 +162,7 @@ def pull_per_adset_insights(ad_account_id: str, token: str, days: int = 90) -> l
         f"{META_BASE}/{ad_account_id}/insights",
         {
             "access_token": token,
+            **ATTRIBUTION,
             "level": "adset",
             "time_range": json.dumps({"since": fmt_date(since), "until": fmt_date(today)}),
             "fields": "campaign_id,campaign_name,adset_id,adset_name,spend,impressions,actions,action_values,conversions",
@@ -177,6 +189,7 @@ def pull_structure_daily(ad_account_id: str, token: str, days: int = 120) -> lis
                 f"{META_BASE}/{ad_account_id}/insights",
                 {
                     "access_token": token,
+                    **ATTRIBUTION,
                     "level": "adset",
                     "time_increment": "1",
                     "time_range": json.dumps({"since": fmt_date(chunk_start), "until": fmt_date(chunk_end)}),
@@ -219,6 +232,7 @@ def pull_per_ad_insights(ad_account_id: str, token: str, days: int = 30) -> list
         f"{META_BASE}/{ad_account_id}/insights",
         {
             "access_token": token,
+            **ATTRIBUTION,
             "level": "ad",
             "time_range": json.dumps({"since": fmt_date(since), "until": fmt_date(today)}),
             "fields": "ad_id,ad_name,adset_id,campaign_id,campaign_name,spend,impressions,actions,action_values,conversions",
@@ -252,6 +266,7 @@ def pull_per_ad_monthly(ad_account_id: str, token: str, months: int = 12) -> lis
                 f"{META_BASE}/{ad_account_id}/insights",
                 {
                     "access_token": token,
+                    **ATTRIBUTION,
                     "level": "ad",
                     "time_range": json.dumps({"since": fmt_date(ms), "until": fmt_date(until)}),
                     "fields": "ad_id,ad_name,adset_id,campaign_id,campaign_name,spend,impressions,inline_link_clicks,actions,action_values,conversions,video_thruplay_watched_actions,date_start,date_stop",
@@ -322,6 +337,7 @@ def pull_reach_monthly(ad_account_id: str, token: str, months: int = 6) -> dict:
             f"{META_BASE}/{ad_account_id}/insights",
             {
                 "access_token": token,
+                **ATTRIBUTION,
                 "level": level,
                 "time_increment": "monthly",
                 "time_range": json.dumps({"since": fmt_date(since), "until": fmt_date(until)}),
@@ -353,6 +369,7 @@ def pull_breakdown_monthly(ad_account_id: str, token: str, breakdowns: str, mont
         f"{META_BASE}/{ad_account_id}/insights",
         {
             "access_token": token,
+            **ATTRIBUTION,
             "level": "account",
             "breakdowns": breakdowns,
             "time_increment": "monthly",
@@ -365,3 +382,24 @@ def pull_breakdown_monthly(ad_account_id: str, token: str, breakdowns: str, mont
     for r in rows:
         r["month"] = (r.get("date_start") or "")[:7]
     return rows
+
+
+def pull_attribution_windows(ad_account_id: str, token: str, months: int = 3) -> list[dict]:
+    """Account-level results for the last complete months, split by attribution window.
+
+    Each action comes back with one value per window (1d_click, 7d_click, ...), so the
+    audit can show how much the result depends on the window chosen.
+    """
+    since, until = complete_month_range(date.today(), months)
+    return paginate(
+        f"{META_BASE}/{ad_account_id}/insights",
+        {
+            "access_token": token,
+            "level": "account",
+            **ATTRIBUTION,
+            "action_attribution_windows": json.dumps(ATTRIBUTION_WINDOWS),
+            "time_range": json.dumps({"since": fmt_date(since), "until": fmt_date(until)}),
+            "fields": "spend,actions,action_values,conversions,date_start,date_stop",
+        },
+        max_pages=2,
+    )

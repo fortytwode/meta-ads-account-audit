@@ -74,7 +74,12 @@ def decomposition(rows: list[dict]):
     last = full[-1]
     moves = {name: math.log(last[k] / base[k]) * (1 if up else -1) for name, k, up in LEVERS}
     biggest = max(moves, key=lambda n: abs(moves[n]))
-    return {"base": base, "last": last, "moves": moves, "biggest": biggest,
+    # The driver is the largest lever pushing the SAME way ROAS moved. The biggest
+    # lever overall can point the other way (CTR down while ROAS still rose).
+    fell = last["roas"] < base["roas"]
+    same_way = {n: v for n, v in moves.items() if (v < 0) == fell and abs(v) > 0.005}
+    driver = (min(same_way, key=same_way.get) if fell else max(same_way, key=same_way.get)) if same_way else None
+    return {"base": base, "last": last, "moves": moves, "biggest": biggest, "fell": fell, "driver": driver,
             "latest_dropped": rows_spend[-1]["month"] if last is not rows_spend[-1] else None}
 
 
@@ -123,17 +128,22 @@ def facts(account_map: dict) -> dict:
         return sum(m["value"] for m in ms) / s if s else None
 
     recent, prior = with_spend[-3:], with_spend[-6:-3]
+    if len(prior) < 3:
+        prior = []          # not a full three months to compare with
     out = {"on": True, "purchase_type": ptype, "recent_months": [m["month"] for m in recent],
            "recent_roas": roas_of(recent), "prior_roas": roas_of(prior) if prior else None,
+           "prior_months": [m["month"] for m in prior],
            "recent_purchases": sum(m["purchases"] for m in recent), "decomposition": decomposition(rows),
            "campaigns": campaign_rows(account_map, ptype), "marginal": None}
-    # Latest consecutive month pair where spend rose more than 5%.
-    for prev, m in reversed(list(zip(with_spend, with_spend[1:]))):
-        if _next(prev["month"]) == m["month"] and m["spend"] > prev["spend"] * 1.05:
+    # A budget increase worth a headline: at least 20% more spend, and it must be the
+    # latest month pair (an increase from many months ago is not a current finding).
+    if len(with_spend) >= 2:
+        prev, m = with_spend[-2], with_spend[-1]
+        if _next(prev["month"]) == m["month"] and m["spend"] >= prev["spend"] * 1.20:
             dv, ds = m["value"] - prev["value"], m["spend"] - prev["spend"]
             out["marginal"] = {"month": m["month"], "prev": prev["month"], "value": dv / ds, "average": m["roas"],
+                               "revenue_fell": dv < 0,
                                "low_volume": min(m["purchases"], prev["purchases"]) < LOW_VOLUME}
-            break
     out["spend_traps"] = ((account_map.get("creative_summary") or {}).get("value") or {}).get("spend_traps") or []
     return out
 
@@ -156,8 +166,8 @@ def render(account_map: dict) -> str:
     rows = monthly_rows(account_map, ptype)
     out = [HEADER, "",
            f"Purchase value as Meta attributes it (`{ptype}`), divided by spend. Refunds and lifetime value are "
-           "not in this data. Figures use Meta's default attribution for API reports, which can differ from Ads "
-           "Manager if your ad sets use another attribution setting.", ""]
+           "not in this data. Each ad set is counted on its own attribution setting, as in Ads Manager: see "
+           "Attribution for the settings in use and the same results under each window.", ""]
     if vm["months_with_value"] < 2:
         out += ["Purchase value appears in only one month so far, so there is no trend to read yet.", ""]
     if any(m["value"] > 0 and not m["purchases"] for m in rows):

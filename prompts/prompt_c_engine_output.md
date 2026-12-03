@@ -17,6 +17,10 @@ RULES
   rank winners or losers on it.
 - If a section says "Not available" or reports spend with no conversions on a
   breakdown, say so. Never read it as zero results.
+- Results depend on the attribution window. State the settings in use from the
+  "Attribution" section near the top of your audit. If it says "Mixed settings",
+  only compare campaigns, ad sets and ads that share a setting, and say where a
+  finding could be a window effect.
 - If the "Revenue and ROAS" section has a "ROAS by month" table, this is a value
   account: lead with ROAS, revenue and average order value, and use cost per
   purchase as support. A $400 order and a $4 order are not the same event. If that

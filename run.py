@@ -116,6 +116,12 @@ def run_phase_1(client_id: str) -> Path:
     except Exception as e:  # noqa: BLE001
         logger.warning("reach pull failed: %s", scrub(e))
         reach_monthly = {"error": scrub(e)[:300]}
+    logger.info("[+] results by attribution window (3mo)")
+    try:
+        attribution_windows = pull_data.pull_attribution_windows(ad_account_id, token, months=3)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("attribution-window pull failed: %s", scrub(e))
+        attribution_windows = {"error": scrub(e)[:300]}
     breakdowns = {}
     for name, spec in pull_data.BREAKDOWNS.items():
         logger.info("[+] breakdown: %s (3mo)", name)
@@ -241,6 +247,7 @@ def run_phase_1(client_id: str) -> Path:
             "activities_24mo": activities,
             "reach_monthly": reach_monthly,
             "breakdowns": breakdowns,
+            "attribution_windows": attribution_windows,
         },
         "creative_summary": creative_summary_data,
     }

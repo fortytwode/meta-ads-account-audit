@@ -68,16 +68,18 @@ Keep your token in `.env`. Never paste it into a chat.
 - For accounts that report purchase value: revenue and ROAS by month, marginal ROAS, a ROAS decomposition (order value, conversion rate, CTR, CPM), spend share against revenue share by campaign and by creative, and ROAS carried through every section.
 
 ### What it produces
-`output/audit_<label>_<date>.md` with these sections: TL;DR, Recommendations (DRAFT), Per-track current state, Account structure over time, Budget concentration, Account-level lifetime view, Revenue and ROAS, Per-objective trailing 12-month month-over-month, Regime shifts, Historical anomaly deep-dives, Sub-noise inventory, Cadence views, Funnel-efficiency decomposition, CPA movement attribution, Reach and frequency, Graduation tracing, Creative concentration, Creative volume, format mix and freshness, Video hook and hold, Demographics, Placements, Platform and operating system, Hypothesis ledger, Open questions, Methodology.
+`output/audit_<label>_<date>.md` with these sections: TL;DR, Recommendations (DRAFT), Per-track current state, Attribution, Account structure over time, Budget concentration, Account-level lifetime view, Revenue and ROAS, Per-objective trailing 12-month month-over-month, Regime shifts, Historical anomaly deep-dives, Sub-noise inventory, Cadence views, Funnel-efficiency decomposition, CPA movement attribution, Reach and frequency, Graduation tracing, Creative concentration, Creative volume, format mix and freshness, Video hook and hold, Demographics, Placements, Platform and operating system, Hypothesis ledger, Open questions, Methodology.
 
 ### Scope
 - **Cost per event:** consumer subscription and trial apps first. The engine auto-detects the conversion event, so it also runs on registration, purchase and install funnels. iOS, Android and web. Output is currency-aware.
-- **ROAS:** when Meta reports purchase value worth at least 10% of spend over the latest six months that had spend, every section carries the value view next to cost per event. Below that threshold the audit says so and stays on cost per event.
+- **ROAS:** when Meta reports purchase value worth at least 10% of spend over the latest six months that had spend, the value view runs next to cost per event wherever the audit shows a cost. Below that threshold the audit says so and stays on cost per event.
   - Summary, recommendations and hypotheses lead with ROAS findings.
-  - Tracks, lifetime view, month-over-month, anomaly deep-dives, budget and small-ad-set tables, creative concentration, graduation, video, fatigue and every breakdown show purchase value or ROAS.
+  - Tracks, lifetime view, month-over-month, anomaly deep-dives, reach, budget and small-ad-set tables, creative concentration, graduation, video, fatigue and every breakdown show purchase value or ROAS.
   - Regime-shift detection also watches purchase value and ROAS.
   - Movement attribution is run on ROAS as well as cost per event, and the funnel decomposition has its ROAS counterpart (order value, conversion rate, CTR, CPM).
-- ROAS here is Meta-attributed purchase value divided by spend, on Meta's default attribution for API reports. Refunds and lifetime value are not in the data. Months before value reporting started are shown blank, not as zero.
+  - Sections with no cost or return in them are unchanged: account structure over time, cadence views, launch counts and format mix, open questions.
+- **Attribution:** every pull uses each ad set's own attribution setting, the same basis as Ads Manager. The Attribution section lists the settings in use by share of spend, warns when they are mixed, and shows the same results counted on 1-day click, 7-day click, 28-day click and view windows side by side.
+- ROAS here is Meta-attributed purchase value divided by spend. Refunds and lifetime value are not in the data. Months before value reporting started are shown blank, not as zero.
 - ROAS mode has been tested on simulated purchase values, not yet on a live account that reports value. Check its numbers against Ads Manager, and open an issue if something is off.
 
 ### How it adapts per account
