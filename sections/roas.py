@@ -48,34 +48,51 @@ def render(account_map: dict) -> str:
         if vm["value"] > 0:
             return (f"{HEADER}\n\nMeta reports {fmt_money(vm['value'], currency)} of purchase value against "
                     f"{fmt_money(vm['spend'], currency)} of spend over the latest {vm['months']} months with spend. "
-                    "That is too little to audit on ROAS: purchase value is probably not being sent to Meta for most "
-                    "purchases. This account is audited on cost per event. If you sell at different price points, "
-                    "fix value reporting first.\n")
+                    "That is under 10% of spend, which is too little to audit on ROAS: either purchase value is not "
+                    "being sent to Meta for most purchases, or returns in this window are very low. This account is "
+                    "audited on cost per event. If you sell at different price points, check value reporting "
+                    "first.\n")
         return (f"{HEADER}\n\nMeta reports no purchase conversion value for this account, so it is audited on cost "
                 "per event only. If you sell at different price points, check that purchase value is being sent "
                 "to Meta.\n")
     rows = [_month(r, ptype) for r in monthly][-12:]
+    # Start where value reporting starts: months before it are unknown, not zero.
+    first_value = next((i for i, m in enumerate(rows) if m["value"] > 0), 0)
+    rows = rows[first_value:]
     out = [HEADER, "",
            f"Purchase value as Meta attributes it (`{ptype}`), divided by spend. Refunds and lifetime value are "
-           "not in this data.", ""]
+           "not in this data. Figures use Meta's default attribution for API reports, which can differ from Ads "
+           "Manager if your ad sets use another attribution setting.", ""]
+    if vm["months_with_value"] < 2:
+        out += ["Purchase value appears in only one month so far, so there is no trend to read yet.", ""]
+    if any(m["value"] > 0 and not m["purchases"] for m in rows):
+        out += ["Meta reports purchase value without a matching purchase count in some months, so average order "
+                "value and conversion rate cannot be computed for them.", ""]
 
-    # Trend with marginal ROAS
+    def _next(mo):
+        y, mth = int(mo[:4]), int(mo[5:7])
+        return f"{y + (mth == 12)}-{(mth % 12) + 1:02d}"
+
+    # Trend with marginal ROAS (only between consecutive calendar months)
     table, prev = [], None
     for m in rows:
         marg = DASH
-        if prev and m["spend"] > prev["spend"] * 1.05:
+        if prev and prev["spend"] > 0 and _next(prev["month"]) == m["month"] and m["spend"] > prev["spend"] * 1.05:
             dv, ds = m["value"] - prev["value"], m["spend"] - prev["spend"]
-            marg = _x(dv / ds) if dv > 0 else "no added revenue"
-        low = " (low volume)" if 0 < m["purchases"] < LOW_VOLUME else ""
+            marg = _x(dv / ds) if dv > 0 else "revenue fell" if dv < 0 else "no added revenue"
+            if min(m["purchases"], prev["purchases"]) < LOW_VOLUME:
+                marg += " (low volume)"
+        low = " (low volume)" if m["purchases"] < LOW_VOLUME else ""
         table.append([m["month"], fmt_money(m["spend"], currency), fmt_money(m["value"], currency),
-                      _x(m["roas"]) + (low if m["roas"] is not None else ""), fmt_int(m["purchases"]),
+                      (_x(m["roas"]) + low) if m["roas"] is not None else DASH, fmt_int(m["purchases"]),
                       fmt_money(m["aov"], currency) if m["aov"] else DASH, marg])
         prev = m
     out += ["### ROAS by month", "",
             md_table(["Month", "Spend", "Purchase value", "ROAS", "Purchases", "Average order value",
                       "Marginal ROAS vs prior month"], table), "",
-            "Marginal ROAS is added purchase value divided by added spend, shown when spend rose more than 5%. "
-            "It is what the extra budget returned.", ""]
+            "Marginal ROAS is added purchase value divided by added spend, shown when spend rose more than 5% on "
+            f"the month before. It is what the extra budget returned. Months with fewer than {LOW_VOLUME} purchases "
+            "are marked low volume.", ""]
 
     # Decomposition: earliest month with material spend vs the latest
     rows_spend = [m for m in rows if m["spend"] > 0]
@@ -102,7 +119,12 @@ def render(account_map: dict) -> str:
                     md_table(["Lever", base["month"], last["month"], "Change", "Effect"], trows), "",
                     "ROAS = average order value x conversion rate x link CTR x 1000 / CPM, so the four levers "
                     f"account for the whole change. The largest was **{biggest}**"
-                    + (" (it helped)." if moves[biggest] > 0 else " (it hurt)."), ""]
+                    + (" (it helped)." if moves[biggest] > 0 else " (it hurt)."), "",
+                    f"{base['month']} is the earliest month in this table with at least half the median spend. "
+                    "If that is many months back, part of the change is seasonal.", ""]
+            if rows_spend and last is not rows_spend[-1]:
+                out += [f"The latest month ({rows_spend[-1]['month']}) has no purchases, so the comparison ends at "
+                        f"{last['month']}.", ""]
             if last["purchases"] < LOW_VOLUME or base["purchases"] < LOW_VOLUME:
                 out += [f"One of these months has fewer than {LOW_VOLUME} purchases: treat the split as directional.", ""]
 
@@ -116,22 +138,32 @@ def render(account_map: dict) -> str:
         S, V = sum(c["spend"] for c in cr), sum(c["value"] for c in cr)
         if S and V:
             acct = V / S
+            P = sum(c["purchases"] for c in cr)
+            cost_per_purchase = S / P if P else None
             cr.sort(key=lambda c: -c["spend"])
             trows = []
             for c in cr[:8]:
-                note = ""
-                if c["purchases"] and c["purchases"] < LOW_VOLUME:
+                share, note = c["spend"] / S, ""
+                if not c["purchases"]:
+                    # No purchases: only call it out once it has spent several purchases' worth.
+                    if cost_per_purchase and c["spend"] >= 3 * cost_per_purchase and share >= 0.1:
+                        note = "large spend, no purchases"
+                    else:
+                        note = "low volume"
+                elif c["purchases"] < LOW_VOLUME:
                     note = "low volume"
-                elif c["roas"] and c["spend"] / S >= 0.1 and c["roas"] < acct * 0.7:
+                elif share >= 0.1 and c["roas"] < acct * 0.7:
                     note = "large spend, below-account ROAS"
-                elif c["roas"] and c["roas"] > acct * 1.3 and c["spend"] / S < 0.15:
+                elif c["roas"] > acct * 1.3 and share < 0.15:
                     note = "above-account ROAS, small budget"
-                trows.append([c["name"][:55], fmt_money(c["spend"], currency), fmt_pct(c["spend"] / S * 100, 0),
+                trows.append([c["name"][:55], fmt_money(c["spend"], currency), fmt_pct(share * 100, 0),
                               fmt_pct(c["value"] / V * 100, 0), _x(c["roas"]), fmt_int(c["purchases"]), note])
             out += [f"### Where spend sits vs where revenue comes from ({last_month})", "",
                     f"Account ROAS in {last_month}: {_x(acct)}.", "",
                     md_table(["Campaign", "Spend", "Share of spend", "Share of revenue", "ROAS", "Purchases", ""],
-                             trows), ""]
+                             trows), "",
+                    "iOS app campaigns can report little or no purchase value to Meta. A low ROAS on an iOS "
+                    "campaign may be a reporting gap, not a weak campaign.", ""]
 
     # Creative: concentration, format, spend traps
     v = (account_map.get("creative_summary") or {}).get("value")
@@ -148,9 +180,9 @@ def render(account_map: dict) -> str:
                  for f, d in v["by_format"].items() if d["spend"]]
         out += [md_table(["Format", "Spend", "Purchase value", "ROAS"], frows), ""]
         if v.get("spend_traps"):
-            out += ["Ads holding at least 2% of spend at under half the account's ROAS:", "",
+            out += [f"Ads holding at least 2% of spend at under half the ROAS of these ads over this window "
+                    f"({_x(v.get('window_roas'))}), with enough spend or purchases to trust the read:", "",
                     md_table(["Ad", "Spend", "Purchases", "ROAS"],
-                             [[t["name"][:55], fmt_money(t["spend"], currency), fmt_int(t["purchases"]),
-                               _x(t["roas"]) + (" (low volume)" if t["purchases"] < LOW_VOLUME else "")]
-                              for t in v["spend_traps"]]), ""]
+                             [[tr["name"][:55], fmt_money(tr["spend"], currency), fmt_int(tr["purchases"]),
+                               _x(tr["roas"])] for tr in v["spend_traps"]]), ""]
     return "\n".join(out) + "\n"

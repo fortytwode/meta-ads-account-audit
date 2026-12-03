@@ -29,8 +29,8 @@ def md_table(headers: Sequence[str], rows: Iterable[Sequence]) -> str:
     for row in rows:
         cells = list(row) + [DASH] * max(0, n - len(row))
         cells = cells[:n]
-        # A pipe inside a cell (common in campaign names) would split the column.
-        body_lines.append("| " + " | ".join(DASH if c is None else str(c).replace("|", "/") for c in cells) + " |")
+        # Escape pipes inside a cell (common in campaign names) so they do not split the column.
+        body_lines.append("| " + " | ".join(DASH if c is None else str(c).replace("|", "\\|") for c in cells) + " |")
     return "\n".join([head_line, sep_line, *body_lines])
 
 

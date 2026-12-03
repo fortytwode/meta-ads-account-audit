@@ -17,10 +17,10 @@ RULES
   rank winners or losers on it.
 - If a section says "Not available" or reports spend with no conversions on a
   breakdown, say so. Never read it as zero results.
-- If the file has a "Revenue and ROAS" section with numbers, this is a value
+- If the "Revenue and ROAS" section has a "ROAS by month" table, this is a value
   account: lead with ROAS, revenue and average order value, and use cost per
   purchase as support. A $400 order and a $4 order are not the same event. If that
-  section says value is not reported, audit on cost per event and say so once.
+  section says the account is audited on cost per event, do that and say so once.
 - No em-dashes. Lead each bullet with the number. Round for reading.
 
 WRITE THE AUDIT IN THIS ORDER

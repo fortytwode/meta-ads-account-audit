@@ -13,7 +13,7 @@ The code computes the numbers. You write the audit. Never the other way round.
 - **Only numbers from the data.** No estimates, no outside benchmarks. The account is judged against its own history.
 - **Reach does not add.** Never sum it across campaigns or months.
 - **Low volume is a hint.** Fewer than 30 conversions in a comparison is directional only.
-- **Value accounts lead with ROAS.** If "Revenue and ROAS" has numbers, lead with ROAS, revenue and order value. If it says value is not reported, audit on cost per event and say so once.
+- **Value accounts lead with ROAS.** If "Revenue and ROAS" has a "ROAS by month" table, lead with ROAS, revenue and order value. If it says the account is audited on cost per event, do that and say so once.
 - **Blank is not zero.** When a whole breakdown table shows spend and no conversions, Meta does not report that breakdown for those campaigns. A single zero row in a table that has conversions is a real zero.
 
 ## 1. Pick the route

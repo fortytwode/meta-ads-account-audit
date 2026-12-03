@@ -81,7 +81,7 @@ def render(account_map: dict) -> str:
                 " / ".join(fmt_money(s["cpa"], currency) if s["cpa"] else DASH for s in s3),
                 " / ".join(fmt_pct(s["ctr"] * 100, 2) if s["ctr"] is not None else DASH for s in s3),
                 " / ".join(fmt_pct(s["share"] * 100, 0) if s["share"] is not None else DASH for s in s3),
-                " / ".join(f"{s['roas']:.2f}" if s.get("roas") else DASH for s in s3),
+                " / ".join(f"{s['roas']:.2f}" if s.get("roas") is not None else DASH for s in s3),
                 "FLAG" if a["flagged"] else "",
             ])
         heads = ["Ad", "Format", f"Cost per {label}", "Link CTR", "Share of month spend", "ROAS", ""]

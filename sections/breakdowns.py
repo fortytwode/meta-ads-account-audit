@@ -8,7 +8,7 @@ from collections import defaultdict
 
 from sections._helpers import md_table, fmt_money, fmt_pct, fmt_int, DASH
 from sections._funnel import get_funnel_spec, value_mode
-from _shared import get_event_value, get_purchase_value, purchase_type
+from _shared import get_event_value, get_purchase_value, get_purchases, purchase_type
 
 LOW_VOLUME = 30
 BLOCKS = [
@@ -38,6 +38,7 @@ def _table(rows, keys, title, event, label, currency, account_events=0, show_val
         a["clicks"] += _f(r.get("inline_link_clicks"))
         a["events"] += get_event_value(r, event) if event else 0
         a["value"] += get_purchase_value(r, ptype)
+        a["purchases"] += get_purchases(r, ptype)
     total = sum(a["spend"] for a in agg.values())
     events = sum(a["events"] for a in agg.values())
     if not total:
@@ -59,7 +60,8 @@ def _table(rows, keys, title, event, label, currency, account_events=0, show_val
                fmt_pct(a["clicks"] / a["impressions"] * 100, 2) if a["impressions"] else DASH,
                fmt_int(a["events"]) if events else DASH, cpa if events else DASH]
         if ptype:
-            row.append(f"{a['value'] / a['spend']:.2f}" if a["spend"] and a["value"] else DASH)
+            row.append((f"{a['value'] / a['spend']:.2f}" + (" (low volume)" if a["purchases"] < LOW_VOLUME else ""))
+                       if a["spend"] else DASH)
         table.append(row)
     headers = [title, "Spend", "Share of spend", "Link CTR", f"{label.capitalize()}s", f"Cost per {label}"]
     if ptype:

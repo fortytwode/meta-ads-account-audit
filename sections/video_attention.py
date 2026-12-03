@@ -31,7 +31,8 @@ def render(account_map: dict) -> str:
                fmt_int(v["events"]),
                (fmt_money(v["cpa"], currency) + low) if v["cpa"] else DASH]
         if has_value:
-            row.append(f"{v['roas']:.2f}" if v.get("roas") else DASH)
+            row.append(f"{v['roas']:.2f}" + (" (low volume)" if v.get("purchases", 0) < 30 else "")
+                       if v.get("roas") is not None else DASH)
         rows.append(row)
     out = [HEADER, "",
            f"Top {len(video)} of {cs.get('video_ads_total', len(video))} video ads by spend, "

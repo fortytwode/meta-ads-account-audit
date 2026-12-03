@@ -131,7 +131,7 @@ def build(per_ad_monthly: list[dict], ads_meta: list[dict], primary_event: str |
                 "ctr": m["clicks"] / m["impressions"] if m["impressions"] else None,
                 "events": m["events"],
                 "cpa": m["spend"] / m["events"] if m["events"] else None,
-                "roas": m["value"] / m["spend"] if m["spend"] and m["value"] else None,
+                "roas": m["value"] / m["spend"] if m["spend"] else None,
             })
         cpas = [s["cpa"] for s in series]
         flagged = (
@@ -162,7 +162,7 @@ def build(per_ad_monthly: list[dict], ads_meta: list[dict], primary_event: str |
             "events": t["events"],
             "cpa": t["spend"] / t["events"] if t["events"] else None,
             "purchases": t["purchases"],
-            "roas": t["value"] / t["spend"] if t["value"] else None,
+            "roas": t["value"] / t["spend"],
         })
     video.sort(key=lambda v: -v["spend"])
 
@@ -191,11 +191,21 @@ def build(per_ad_monthly: list[dict], ads_meta: list[dict], primary_event: str |
             fs_, fv = sum(x["spend"] for x in tot if x["format"] == f), sum(x["value"] for x in tot if x["format"] == f)
             by_format[f] = {"spend": round(fs_, 2), "value": round(fv, 2)}
         account_roas = V / S if S else None
-        # Spend traps: real spend, ROAS under half the account's, enough purchases to trust or none at all.
-        traps = [dict(x, roas=x["value"] / x["spend"]) for x in tot[:30]
-                 if account_roas and x["spend"] >= 0.02 * S and x["value"] / x["spend"] < account_roas * 0.5]
+        # Spend traps: at least 2% of spend at under half the window's ROAS, and either
+        # 30+ purchases, or so few purchases that it has spent three purchases' worth for them.
+        P = sum(x["purchases"] for x in tot)
+        cost_per_purchase = S / P if P else None
+        traps = []
+        for x in tot[:30]:
+            if not account_roas or x["spend"] < 0.02 * S or x["value"] / x["spend"] >= account_roas * 0.5:
+                continue
+            trusted = x["purchases"] >= LOW_VOLUME or (
+                cost_per_purchase and x["spend"] >= 3 * cost_per_purchase)
+            if trusted:
+                traps.append(dict(x, roas=x["value"] / x["spend"]))
         value = {"purchase_type": ptype, "months": recent, "ads": n, "spend": round(S, 2), "value": round(V, 2),
-                 "concentration": conc, "by_format": by_format, "spend_traps": traps[:8]}
+                 "concentration": conc, "by_format": by_format, "spend_traps": traps[:8],
+                 "window_roas": account_roas}
 
     return {
         "months": months,

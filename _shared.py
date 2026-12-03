@@ -164,8 +164,18 @@ def get_purchase_value(row: dict, ptype: str | None) -> float:
 
 
 def get_purchases(row: dict, ptype: str | None) -> float:
-    """Purchase count for the same action type the value comes from."""
-    return get_action(row.get("actions"), ptype) if ptype else 0.0
+    """Purchase count for the action type the value comes from.
+
+    If Meta reports the value under one type and the count under another, fall
+    back to the first purchase type that has a count (still one type, never a sum).
+    """
+    if not ptype:
+        return 0.0
+    for t in [ptype] + [x for x in PURCHASE_TYPES if x != ptype]:
+        v = get_action(row.get("actions"), t)
+        if v:
+            return v
+    return 0.0
 
 
 # Currency metadata

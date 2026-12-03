@@ -180,7 +180,7 @@ def test_roas_section_math_and_no_double_count():
                _value_month("2026-09", 2000, 4000, 80, 4000, 200000)]    # ROAS 2.00, AOV 50, marginal 1.00
     am = {"account_meta": {"currency": "USD"}, "data": {"insights_lifetime_monthly": monthly}}
     r = roas.render(am)
-    assert "| 2026-08 | $1,000 | $3,000 | 3.00 | 50 | $60 |" in r      # omni_purchase used alone, not added to purchase
+    assert "| 2026-08 | $1,000 | $3,000 | 3.00 | 50 | $60 | - |" in r   # omni_purchase used alone, not added to purchase
     assert "| 2026-09 | $2,000 | $4,000 | 2.00 | 80 | $50 | 1.00 |" in r
     assert "largest was **Conversion rate (purchases / link clicks)** (it hurt)" in r
     assert "—" not in r
@@ -203,7 +203,36 @@ def test_value_concentration_and_spend_traps():
     assert v["purchase_type"] == "purchase" and v["spend"] == 2000 and v["value"] == 5000
     top1 = v["concentration"][0]
     assert top1["tier"] == "Top 1" and round(top1["spend_share"], 2) == 0.50 and round(top1["value_share"], 2) == 0.10
-    assert [t["name"] for t in v["spend_traps"]] == ["ad big"]       # ROAS 0.5 vs account 2.5
+    assert [t["name"] for t in v["spend_traps"]] == ["ad big"]       # ROAS 0.5 vs 2.5, on 40 purchases
+
+
+def test_roas_edge_cases_from_review():
+    from sections import roas
+    from sections._funnel import value_mode
+    # One strong month of value is a value account, not "too little".
+    one = [_value_month("2026-08", 10000, 0, 0, 2000, 100000), _value_month("2026-09", 10000, 50000, 100, 4000, 200000)]
+    one[0]["action_values"], one[0]["actions"] = [], []
+    am = {"account_meta": {"currency": "USD"}, "data": {"insights_lifetime_monthly": one}}
+    assert value_mode(am)["on"] is True
+    r = roas.render(am)
+    assert "too little" not in r and "only one month so far" in r
+    assert "| 2026-08 |" not in r                       # months before value existed are not shown as zero
+    # Revenue falling while spend rises is said plainly; a gap month gets no marginal figure.
+    fell = [_value_month("2026-06", 1000, 3000, 50, 2000, 100000), _value_month("2026-08", 2000, 6000, 90, 2000, 100000),
+            _value_month("2026-09", 3000, 5000, 80, 4000, 200000)]
+    r = roas.render({"account_meta": {"currency": "USD"}, "data": {"insights_lifetime_monthly": fell}})
+    assert "| 2026-08 | $2,000 | $6,000 | 3.00 | 90 | $67 | - |" in r
+    assert "revenue fell" in r
+    # A small ad with no purchases is not a spend trap; a pipe in a name does not split a column.
+    def row(ad, spend, value, purchases):
+        x = ad_row(ad, "2026-10", spend, 100000, 1000, purchases)
+        x["actions"] = [{"action_type": "purchase", "value": purchases}]
+        x["action_values"] = [{"action_type": "purchase", "value": value}]
+        return x
+    cs = creative_summary.build([row("tiny", 160, 0, 0), row("main", 5000, 20000, 50)], [], EVENT)
+    assert cs["value"]["spend_traps"] == []
+    from sections._helpers import md_table
+    assert md_table(["a", "b"], [["x | y", 1]]).splitlines()[2] == "| x \\| y | 1 |"
 
 
 def test_stray_value_does_not_make_a_roas_account():
