@@ -9,6 +9,8 @@ Usage:
 import sys
 from pathlib import Path
 
+from _artifacts import latest_artifact
+
 ROOT = Path(__file__).parent
 OUTPUT = ROOT / "output"
 
@@ -45,14 +47,19 @@ def check_em_dashes(text: str) -> int:
 
 
 def smoke(client_id: str) -> bool:
-    audit_files = sorted(
-        (p for p in OUTPUT.glob(f"audit_{client_id}_*.md") if not p.stem.endswith("_final")), reverse=True
-    )
-    if not audit_files:
-        print(f"  FAIL: no audit_{client_id}_*.md found in {OUTPUT}")
+    try:
+        artifact = latest_artifact(OUTPUT, "audit", client_id, ".md")
+    except ValueError as exc:
+        print(f"  FAIL: {exc}")
         return False
-    audit_path = audit_files[0]
-    text = audit_path.read_text()
+    if artifact is None:
+        print(f"  FAIL: no audit report for {client_id!r} in {OUTPUT}")
+        return False
+    audit_path, audit_date = artifact
+    text = audit_path.read_text(encoding="utf-8")
+    if text.partition("\n")[0] != f"# Account structure audit: {client_id} ({audit_date})":
+        print("  FAIL: audit label or date does not match its filename")
+        return False
     size_kb = audit_path.stat().st_size / 1024
     print(f"  Audit: {audit_path.name} ({size_kb:.1f} KB)")
 
@@ -77,10 +84,10 @@ def main():
         print("Usage: python3 smoke_test.py <client_id>")
         sys.exit(1)
     client_id = sys.argv[1]
-    print(f"\n=== Smoke: {client_id} ===")
+    print(f"\n=== Smoke: {client_id!r} ===")
     ok = smoke(client_id)
     print("\n=== Summary ===")
-    print(f"  {'PASS' if ok else 'FAIL'}: {client_id}")
+    print(f"  {'PASS' if ok else 'FAIL'}: {client_id!r}")
     sys.exit(0 if ok else 1)
 
 

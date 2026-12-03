@@ -17,7 +17,7 @@ EVENT = "start_trial_total"
 def ad_row(ad, month, spend, impr, clicks, trials, plays=0, thru=0):
     return {"ad_id": ad, "ad_name": f"ad {ad}", "campaign_name": "c1", "month": month, "spend": spend,
             "impressions": impr, "inline_link_clicks": clicks,
-            "actions": [{"action_type": "video_view", "value": plays}] if plays else [],
+            "actions": [{"action_type": "video_view", "value": plays}],
             "conversions": [{"action_type": EVENT, "value": trials}],
             "video_thruplay_watched_actions": [{"action_type": "video_view", "value": thru}] if thru else []}
 
@@ -293,10 +293,10 @@ def test_summary_sections_lead_with_roas_only_for_value_accounts():
           "data": {"insights_lifetime_monthly": monthly}}
     top = synthesis.render_top(am)
     assert top.index("**ROAS 2.30**") < top.index("Naming convention")       # 9200 / 4000, first bullet
-    assert "added dollar from 2026-08 to 2026-09 returned 0.20" in top       # 200 more revenue on 1000 more spend
-    assert "Hold further budget increases" in top
+    assert "purchase value changed by +0.20 per unit of added spend" in top       # 200 more revenue on 1000 more spend
+    assert "Investigate the purchase-value shortfall" in top
     h = hypotheses.render(am)
-    assert "| H1 | The ROAS fall from 3.00 (2026-07) to 1.60 (2026-09)" in h and "Rejected" in h
+    assert "| H1 | The ROAS fall from 3.00 (2026-07) to 1.60 (2026-09)" in h and "Use a controlled test to estimate incremental return." in h
     assert "Purchase value" in lifetime_view.render(am)
     # Same account without value: nothing about ROAS anywhere in these sections.
     for r in monthly:
@@ -316,7 +316,7 @@ def test_driver_matches_direction_of_roas():
     assert d["fell"] is False and d["driver"] == "Conversion rate (purchases / link clicks)"
     top, h = synthesis.render_top(am), hypotheses.render(am)
     assert "ROAS fell" not in top and "refresh creative" not in top
-    assert "ROAS rise from 2.00 (2026-08) to 2.64 (2026-09) is driven mainly by conversion rate" in h
+    assert "ROAS rise from 2.00 (2026-08) to 2.64 (2026-09) has conversion rate as its largest same-direction factor" in h
     assert "three months before" not in top and "it was" not in top       # only two months: no prior window
 
 
@@ -345,7 +345,7 @@ def test_attribution_section_settings_and_windows():
     assert "| 7-day click, 1-day view | 1 | $700 | 70% |" in out and "| 1-day click | 1 | $300 | 30% |" in out
     assert "**Mixed settings.**" in out and attribution.is_mixed(am)
     assert "| 1-day click | 60 | $17 |" in out and "| 7-day click | 100 | $10 |" in out and "| 1-day view | 20 | $50 |" in out
-    assert "60% of 7-day-click trials happen within a day" in out and "view-through adds 20%" in out
+    assert "60% of 7-day-click trials happen within a day" in out and "1-day view reports 20%" in out
     am["data"]["insights_per_adset_30d"] = [{"adset_id": "a", "spend": 950}, {"adset_id": "b", "spend": 50}]
-    assert not attribution.is_mixed(am) and "One setting carries the account" in attribution.render(am)
+    assert not attribution.is_mixed(am) and "Largest reported setting by spend: 7-day click, 1-day view" in attribution.render(am)
     assert attribution.render({"account_meta": {}, "data": {}}).startswith("## Attribution")   # old maps still render

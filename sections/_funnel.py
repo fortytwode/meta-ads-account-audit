@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from _shared import currency_symbol, currency_offset, get_action, purchase_type, get_purchase_value  # noqa: E402
+from _shared import currency_symbol, currency_offset, get_event_value, purchase_type, get_purchase_value, get_purchases  # noqa: E402
 
 # Cheap-to-expensive known conversion-event hierarchy. Lower index = cheaper/earlier
 # in the funnel. Events not listed (custom OTHER events) get no rank and graduation /
@@ -22,6 +22,7 @@ EVENT_RANK = {
     "start_trial_total": 3, "start_trial": 3,
     "subscribe_total": 4, "subscribe": 4,
     "omni_purchase": 5, "purchase": 5, "offsite_conversion.fb_pixel_purchase": 5,
+    "app_custom_event.fb_mobile_purchase": 5, "onsite_web_purchase": 5, "onsite_web_app_purchase": 5,
 }
 
 # Friendly singular noun per event, for human-readable labels in output.
@@ -32,6 +33,8 @@ EVENT_LABEL = {
     "subscribe_total": "subscription", "subscribe": "subscription",
     "omni_purchase": "purchase", "purchase": "purchase",
     "offsite_conversion.fb_pixel_purchase": "purchase",
+    "app_custom_event.fb_mobile_purchase": "purchase", "onsite_web_purchase": "purchase",
+    "onsite_web_app_purchase": "purchase",
 }
 
 INSTALL_EVENTS = ["mobile_app_install", "app_install"]
@@ -73,7 +76,7 @@ def funnel_spec(account_map: dict) -> dict:
     # Does this account have app installs at all? (web/purchase accounts may not.)
     has_installs = False
     for r in account_map.get("data", {}).get("insights_lifetime_monthly") or []:
-        if any(get_action(r.get("actions"), e) > 0 for e in INSTALL_EVENTS):
+        if any(get_event_value(r, e) > 0 for e in INSTALL_EVENTS):
             has_installs = True
             break
 
@@ -97,20 +100,21 @@ def get_funnel_spec(account_map: dict) -> dict:
 
 
 def value_mode(account_map: dict) -> dict:
-    """Is purchase value reported well enough to audit this account on ROAS?
+    """Enable descriptive ROAS for material or repeated, paired purchase value.
 
-    Looks at the latest six months that had spend. A few stray dollars of value
-    (a test event, one small campaign sending value) must not turn a
-    cost-per-event account into a ROAS one, so value has to be at least 10% of
-    spend over those months.
+    The spend ratio screens isolated small signals. Repeated value with matching
+    purchases can still be valid when reported ROAS is below that threshold.
+    Neither rule establishes reporting completeness.
     """
     monthly = sorted((account_map.get("data") or {}).get("insights_lifetime_monthly") or [],
-                     key=lambda r: r.get("month") or "")
+                     key=lambda r: r.get("month") or r.get("date_start") or "")
     recent = [r for r in monthly if float(r.get("spend") or 0) > 0][-6:]
     ptype = purchase_type(recent)
     spend = sum(float(r.get("spend") or 0) for r in recent)
-    value = sum(get_purchase_value(r, ptype) for r in recent)
-    months_with_value = sum(1 for r in recent if get_purchase_value(r, ptype) > 0)
-    on = bool(ptype and spend and value >= 0.10 * spend)
+    positive = [(r, get_purchase_value(r, ptype)) for r in recent]
+    value = sum(v for r, v in positive)
+    months_with_value = sum(v > 0 for r, v in positive)
+    paired_months = sum(v > 0 and get_purchases(r, ptype) > 0 for r, v in positive)
+    on = bool(ptype and spend and (value >= 0.10 * spend or paired_months >= 2))
     return {"on": on, "purchase_type": ptype, "spend": spend, "value": value,
             "months": len(recent), "months_with_value": months_with_value}

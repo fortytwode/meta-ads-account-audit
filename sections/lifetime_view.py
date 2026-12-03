@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from _shared import get_action, get_conversion, get_event_value, get_purchase_value  # noqa: E402
+from _shared import get_event_value, purchase_value_entry  # noqa: E402
 from sections._funnel import value_mode  # noqa: E402
 from sections._helpers import md_table, fmt_money, fmt_int, fmt_ratio, DASH  # noqa: E402
 
@@ -19,21 +19,24 @@ TRIAL_EVENT_NAMES = ["start_trial_total", "start_trial"]
 SUB_EVENT_NAMES = ["subscribe_total", "subscribe"]
 
 
-def _first_present(actions_or_conv: list, names: list[str]) -> float:
-    """Return the first present value from a list of candidate event names."""
-    for n in names:
-        # Try both arrays, some events may live in either depending on Meta version.
-        v = get_action(actions_or_conv, n)
-        if v:
-            return v
-    return 0.0
+def _event_count(row, aliases):
+    """Select one reported alias; Meta may return the same total under two names."""
+    for name in aliases:
+        for array in ("conversions", "actions"):
+            for action in row.get(array) or []:
+                if action.get("action_type") == name and action.get("value") is not None:
+                    try:
+                        return float(action["value"])
+                    except (TypeError, ValueError):
+                        continue
+    return None
 
 
 def _primary_event_for_top_track(account_map: dict) -> tuple[str | None, str | None, str]:
     """Return (event_name, array, label) for the top-spend track with a known primary event."""
     for o in account_map.get("objectives", []):
         if o.get("primary_event"):
-            return o["primary_event"], o["primary_event_array"], o["track_id"]
+            return o["primary_event"], o.get("primary_event_array"), o.get("track_id", "unknown")
     return None, None, "(none)"
 
 
@@ -65,24 +68,17 @@ def render(account_map: dict) -> str:
     intro = " ".join(intro_parts)
 
     vm = value_mode(account_map)
-    # Months before value reporting started are unknown, not zero.
-    first_value_month = min(
-        (r.get("month") or r.get("date_start", "")[:7] for r in monthly
-         if get_purchase_value(r, vm["purchase_type"]) > 0), default="9999")
     rows = []
     sorted_monthly = sorted(monthly, key=lambda r: r.get("month") or r.get("date_start", ""))
     for r in sorted_monthly:
         month = r.get("month") or (r.get("date_start", "")[:7])
         spend = float(r.get("spend") or 0)
-        actions = r.get("actions", []) or []
-        conv = r.get("conversions", []) or []
-        installs = _first_present(actions, INSTALL_EVENT_NAMES)
-        first_open = _first_present(actions, FIRST_OPEN_EVENT_NAMES)
-        regs = _first_present(actions, REGISTRATION_EVENT_NAMES)
-        trials = sum(get_conversion(conv, n) for n in TRIAL_EVENT_NAMES if get_conversion(conv, n) > 0)
-        if not trials:
-            trials = sum(get_action(actions, n) for n in TRIAL_EVENT_NAMES if get_action(actions, n) > 0)
-        subs = sum(get_conversion(conv, n) for n in SUB_EVENT_NAMES if get_conversion(conv, n) > 0)
+        installs = _event_count(r, INSTALL_EVENT_NAMES)
+        first_open = _event_count(r, FIRST_OPEN_EVENT_NAMES)
+        regs = _event_count(r, REGISTRATION_EVENT_NAMES)
+        trials = _event_count(r, TRIAL_EVENT_NAMES)
+        subs = _event_count(r, SUB_EVENT_NAMES)
+        _, revenue = purchase_value_entry(r, vm["purchase_type"])
         # Primary CPA
         # Meta reports the same event under actions or conversions depending on the account.
         pe_count = get_event_value(r, primary_event) if primary_event else 0
@@ -91,19 +87,17 @@ def render(account_map: dict) -> str:
         rows.append([
             month,
             fmt_money(spend, currency),
-            fmt_int(installs) if installs else DASH,
-            fmt_int(first_open) if first_open else DASH,
-            fmt_int(regs) if regs else DASH,
-            fmt_int(trials) if trials else DASH,
-            fmt_int(subs) if subs else DASH,
+            fmt_int(installs),
+            fmt_int(first_open),
+            fmt_int(regs),
+            fmt_int(trials),
+            fmt_int(subs),
             primary_cpa,
-            fmt_ratio(first_open, installs) if installs > 0 else DASH,
-            fmt_ratio(regs, first_open) if first_open > 0 else DASH,
-            fmt_ratio(trials, regs) if regs > 0 else DASH,
-            fmt_ratio(subs, trials) if trials > 0 else DASH,
-        ] + ([fmt_money(get_purchase_value(r, vm["purchase_type"]), currency),
-              f"{get_purchase_value(r, vm['purchase_type']) / spend:.2f}" if spend else DASH]
-             if vm["on"] and month >= first_value_month else [DASH, DASH] if vm["on"] else []))
+            fmt_ratio(first_open, installs),
+            fmt_ratio(regs, first_open),
+            fmt_ratio(trials, regs),
+            fmt_ratio(subs, trials),
+        ] + ([fmt_money(revenue, currency), fmt_ratio(revenue, spend, as_pct=False)] if vm["on"] else []))
 
     table = md_table(
         [

@@ -12,7 +12,7 @@ def render(account_map: dict) -> str:
     if not anomalies:
         body = (
             "No regime shifts detected across the lifetime window. "
-            "Account is steady-state on the metrics monitored "
+            "This can also occur with too few comparable months. Metrics monitored: "
             "(spend, primary event count, primary CPA, and purchase value and ROAS when reported)."
         )
         return f"{header}\n\n{body}\n"

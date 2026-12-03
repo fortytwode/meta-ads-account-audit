@@ -17,34 +17,41 @@ def _share(part, total):
 def render(account_map: dict) -> str:
     cs = account_map.get("creative_summary") or {}
     months = cs.get("months") or []
-    if not months:
-        return f"{HEADER}\n\nNo per-ad monthly data available.\n"
+    failed = set(cs.get("failed_months") or [])
+    if not months or failed.issuperset(months):
+        note = f" The per-ad pull failed for {', '.join(sorted(failed))}." if failed else ""
+        return f"{HEADER}\n\nNo per-ad monthly data available.{note}\n"
     fs = get_funnel_spec(account_map)
     currency, label = fs.get("currency") or "USD", fs.get("primary_label") or "conversion"
     fc = cs.get("format_counts") or {}
     out = [HEADER, "",
-           f"{cs.get('ads', 0)} ads delivered in the window ({months[0]} to {months[-1]}): "
-           f"{fc.get('Video', 0)} video, {fc.get('Static', 0)} static, {fc.get('Mixed or unclear', 0)} mixed or unclear.",
+           f"Delivery rows show {cs.get('ads', 0)} ads from {months[0]} to {months[-1]}. "
+           f"Counts by format are {fc.get('Video', 0)} video, {fc.get('Static', 0)} static, "
+           f"and {fc.get('Mixed or unclear', 0)} mixed or unclear.",
            "",
-           "Format comes from delivery, not names: an ad is video when 3-second plays are at least 5% of its "
-           "impressions, static when it has none, and mixed or unclear in between. Sub-types such as UGC are not "
-           "detected.", ""]
+           "Format is a delivery proxy. Video requires reported 3-second plays on at least 5% of impressions. "
+           "Static requires an explicit zero. Lower play rates or missing play counts are mixed or unclear.", ""]
 
     # (a) launches
     out += ["### New ads launched per month", ""]
-    rows = [[mo] + [cs["launches"][mo][f] for f in FORMATS] + [sum(cs["launches"][mo].values())] for mo in months]
+    rows = [[mo] + ([DASH] * 4 if mo in failed else
+                     [cs["launches"][mo][f] for f in FORMATS] + [sum(cs["launches"][mo].values())])
+            for mo in months]
     out += [md_table(["Month", "Video", "Static", "Mixed or unclear", "Total new"], rows), ""]
     known = cs.get("ads_with_creation_date", 0)
-    note = f"Launch month is the ad's creation date in Meta ({known} of {cs.get('ads', 0)} ads have one). A duplicated ad gets a new date, so it counts as new."
+    note = f"Launch month is the ad's creation date in Meta ({known} of {cs.get('ads', 0)} ads have one). For ads without a creation date, first observed delivery after the first month is used when earlier pulls succeeded. Duplicated ads get new dates."
     if cs.get("launched_before_window"):
-        note += (f" {cs['launched_before_window']} ads were created before {months[0]}, or have no creation date and "
-                 "were already running in the first month, so they are not counted as launches.")
+        note += (f" {cs['launched_before_window']} ads were created before {months[0]} or have an unknown launch month, "
+                 "so they are excluded from launch counts.")
     out += [note, ""]
 
     # (b)+(c) format mix
     out += ["### Format mix by month", ""]
     rows = []
     for mo in months:
+        if mo in failed:
+            rows.append([mo] + [DASH] * 8)
+            continue
         act, sp = cs["active"][mo], cs["spend_by_format"][mo]
         n, s = sum(act.values()), sum(sp.values())
         mixed = "Mixed or unclear"
@@ -52,14 +59,16 @@ def render(account_map: dict) -> str:
                      fmt_money(s, currency), _share(sp["Video"], s), _share(sp["Static"], s), _share(sp[mixed], s)])
     out += [md_table(["Month", "Active ads", "Video (count)", "Static (count)", "Mixed (count)",
                       "Spend", "Video (spend)", "Static (spend)", "Mixed (spend)"], rows), ""]
-    out += ["Mixed or unclear is usually an ad that serves both images and video (catalog, flexible or "
-            "Advantage+ creative formats). A large mixed share means the video vs static split is only partly "
-            "readable for this account.", ""]
+    out += ["Mixed or unclear can include ads that serve both images and video, or ads with incomplete play "
+            "reporting. Its spend share shows how much delivery could not be classified.", ""]
 
     # (d) freshness
     out += ["### Spend by ad age (freshness)", ""]
     rows = []
     for mo in months:
+        if mo in failed:
+            rows.append([mo] + [DASH] * 5)
+            continue
         c = cs["cohorts"][mo]
         s = sum(c.values())
         rows.append([mo, fmt_money(s, currency), _share(c["this_month"], s), _share(c["1_2_months"], s),
@@ -70,9 +79,10 @@ def render(account_map: dict) -> str:
     # (e) fatigue
     fat = cs.get("fatigue") or []
     fm = " / ".join(cs.get("fatigue_months") or [])
-    if fat:
+    if fat and not failed.intersection(cs.get("fatigue_months") or []):
         out += [f"### Creative fatigue ({fm})", "",
-                "The highest-spend ads that delivered in each of the latest three months.", ""]
+                "The highest-spend ads over the period that had spend in all three months. Format labels "
+                "come from the delivery proxy and can be unclear even when CPA is available.", ""]
         rows = []
         for a in fat:
             s3 = a["series"]
@@ -91,10 +101,14 @@ def render(account_map: dict) -> str:
         out += [md_table(heads, rows), ""]
         n = sum(1 for a in fat if a["flagged"])
         out += [f"{n} of {len(fat)} flagged. A flag means cost per {label} rose two months running, with at least 30 "
-                f"{label}s in each month, while the ad kept a steady or rising share of spend.", ""]
-    elif fm:
-        out += [f"### Creative fatigue ({fm})", "", "No ad delivered in all three of the latest months.", ""]
+                f"{label}s in each month, with its final share of spend at least 90% of its initial share.", ""]
+    elif len(cs.get("fatigue_months") or []) == 3:
+        if failed.intersection(cs["fatigue_months"]):
+            note = "A failed pull left this comparison incomplete."
+        else:
+            note = "No ad had spend in all three months."
+        out += [f"### Creative fatigue ({fm})", "", note, ""]
     if cs.get("failed_months"):
         out += [f"**Missing data:** the per-ad pull failed for {', '.join(cs['failed_months'])}. Those months are "
-                "understated in every table above.", ""]
+                "marked with dashes where they fall within the displayed range.", ""]
     return "\n".join(out) + "\n"

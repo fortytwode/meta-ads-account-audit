@@ -8,6 +8,7 @@ from datetime import date, timedelta
 
 from _shared import (
     META_BASE,
+    _get_json,
     complete_month_range,
     paginate,
     month_start,
@@ -18,11 +19,6 @@ from _shared import (
 
 logger = logging.getLogger(__name__)
 
-# Results follow each ad set's own attribution setting (click and view windows), the
-# same as Ads Manager's default view. Sent on every insights call so the whole audit
-# is on one consistent basis.
-ATTRIBUTION = {"use_unified_attribution_setting": "true"}
-
 # Windows requested side by side for the sensitivity table.
 ATTRIBUTION_WINDOWS = ["1d_click", "7d_click", "28d_click", "1d_view", "1d_ev"]
 
@@ -32,22 +28,17 @@ FAILED_AD_MONTHS: list[str] = []
 
 def pull_account_meta(ad_account_id: str, token: str) -> dict:
     """Account-level metadata: currency, timezone, name."""
-    import requests
-    r = requests.get(
+    return _get_json(
         f"{META_BASE}/{ad_account_id}",
-        params={
-            "access_token": token,
-            "fields": "id,name,currency,timezone_name,account_status,created_time",
-        },
+        {"fields": "id,name,currency,timezone_name,account_status,created_time"},
+        token,
         timeout=30,
     )
-    r.raise_for_status()
-    return r.json()
 
 
-def pull_lifetime_monthly_account(ad_account_id: str, token: str, months: int = 24) -> list[dict]:
+def pull_lifetime_monthly_account(ad_account_id: str, token: str, months: int = 24, *, today: date | None = None) -> list[dict]:
     """Monthly account-level insights for the last N completed months. Returns one row per month."""
-    today = date.today()
+    today = today or date.today()
     out: list[dict] = []
     for i in range(months, 0, -1):
         ms = months_back_from(today, i)
@@ -64,7 +55,6 @@ def pull_lifetime_monthly_account(ad_account_id: str, token: str, months: int = 
             f"{META_BASE}/{ad_account_id}/insights",
             {
                 "access_token": token,
-                **ATTRIBUTION,
                 "level": "account",
                 "time_range": json.dumps({"since": fmt_date(ms), "until": fmt_date(until)}),
                 "fields": "spend,impressions,clicks,inline_link_clicks,actions,action_values,conversions,date_start,date_stop",
@@ -78,9 +68,9 @@ def pull_lifetime_monthly_account(ad_account_id: str, token: str, months: int = 
     return out
 
 
-def pull_per_objective_monthly(ad_account_id: str, token: str, months: int = 12) -> list[dict]:
+def pull_per_objective_monthly(ad_account_id: str, token: str, months: int = 12, *, today: date | None = None) -> list[dict]:
     """Monthly insights split by objective. Uses breakdowns via campaign-level rollup."""
-    today = date.today()
+    today = today or date.today()
     out: list[dict] = []
     for i in range(months, 0, -1):
         ms = months_back_from(today, i)
@@ -96,7 +86,6 @@ def pull_per_objective_monthly(ad_account_id: str, token: str, months: int = 12)
             f"{META_BASE}/{ad_account_id}/insights",
             {
                 "access_token": token,
-                **ATTRIBUTION,
                 "level": "campaign",
                 "time_range": json.dumps({"since": fmt_date(ms), "until": fmt_date(until)}),
                 "fields": "campaign_id,campaign_name,objective,spend,impressions,actions,action_values,conversions",
@@ -123,17 +112,16 @@ def pull_campaigns_meta(ad_account_id: str, token: str) -> list[dict]:
     )
 
 
-def pull_per_campaign_insights(ad_account_id: str, token: str, days: int = 90) -> list[dict]:
+def pull_per_campaign_insights(ad_account_id: str, token: str, days: int = 90, *, today: date | None = None) -> list[dict]:
     """Per-campaign insights for the last N days."""
-    today = date.today()
+    today = today or date.today()
     since = days_back_from(today, days)
     return paginate(
         f"{META_BASE}/{ad_account_id}/insights",
         {
             "access_token": token,
-            **ATTRIBUTION,
             "level": "campaign",
-            "time_range": json.dumps({"since": fmt_date(since), "until": fmt_date(today)}),
+            "time_range": json.dumps({"since": fmt_date(since), "until": fmt_date(today - timedelta(days=1))}),
             "fields": "campaign_id,campaign_name,spend,impressions,actions,action_values,conversions,objective",
             "limit": 500,
         },
@@ -154,17 +142,16 @@ def pull_adsets_meta(ad_account_id: str, token: str) -> list[dict]:
     )
 
 
-def pull_per_adset_insights(ad_account_id: str, token: str, days: int = 90) -> list[dict]:
+def pull_per_adset_insights(ad_account_id: str, token: str, days: int = 90, *, today: date | None = None) -> list[dict]:
     """Per-ad-set insights for the last N days."""
-    today = date.today()
+    today = today or date.today()
     since = days_back_from(today, days)
     return paginate(
         f"{META_BASE}/{ad_account_id}/insights",
         {
             "access_token": token,
-            **ATTRIBUTION,
             "level": "adset",
-            "time_range": json.dumps({"since": fmt_date(since), "until": fmt_date(today)}),
+            "time_range": json.dumps({"since": fmt_date(since), "until": fmt_date(today - timedelta(days=1))}),
             "fields": "campaign_id,campaign_name,adset_id,adset_name,spend,impressions,actions,action_values,conversions",
             "limit": 500,
         },
@@ -172,40 +159,30 @@ def pull_per_adset_insights(ad_account_id: str, token: str, days: int = 90) -> l
     )
 
 
-def pull_structure_daily(ad_account_id: str, token: str, days: int = 120) -> list[dict]:
+def pull_structure_daily(ad_account_id: str, token: str, days: int = 120, *, today: date | None = None) -> list[dict]:
     """Daily ad-set-level delivery rows for structure-over-time analysis.
 
     This intentionally uses delivery data instead of names. A campaign/ad set is
     counted for a day only if Meta returns spend/impressions for that date.
     """
-    today = date.today()
+    today = today or date.today()
     since = days_back_from(today, days)
     out: list[dict] = []
     chunk_start = since
     while chunk_start < today:
-        chunk_end = min(chunk_start + timedelta(days=30), today)
-        try:
-            rows = paginate(
-                f"{META_BASE}/{ad_account_id}/insights",
-                {
-                    "access_token": token,
-                    **ATTRIBUTION,
-                    "level": "adset",
-                    "time_increment": "1",
-                    "time_range": json.dumps({"since": fmt_date(chunk_start), "until": fmt_date(chunk_end)}),
-                    "fields": "campaign_id,campaign_name,adset_id,adset_name,spend,impressions,date_start,date_stop",
-                    "limit": 500,
-                },
-                max_pages=80,
-            )
-        except Exception as e:
-            logger.warning(
-                "structure daily chunk %s..%s failed (%s); continuing",
-                fmt_date(chunk_start),
-                fmt_date(chunk_end),
-                e.__class__.__name__,
-            )
-            rows = []
+        chunk_end = min(chunk_start + timedelta(days=29), today - timedelta(days=1))
+        rows = paginate(
+            f"{META_BASE}/{ad_account_id}/insights",
+            {
+                "access_token": token,
+                "level": "adset",
+                "time_increment": "1",
+                "time_range": json.dumps({"since": fmt_date(chunk_start), "until": fmt_date(chunk_end)}),
+                "fields": "campaign_id,campaign_name,adset_id,adset_name,spend,impressions,date_start,date_stop",
+                "limit": 500,
+            },
+            max_pages=80,
+        )
         out.extend(rows)
         chunk_start = chunk_end + timedelta(days=1)
     return out
@@ -224,17 +201,16 @@ def pull_ads_meta(ad_account_id: str, token: str) -> list[dict]:
     )
 
 
-def pull_per_ad_insights(ad_account_id: str, token: str, days: int = 30) -> list[dict]:
+def pull_per_ad_insights(ad_account_id: str, token: str, days: int = 30, *, today: date | None = None) -> list[dict]:
     """Per-ad insights for the last N days."""
-    today = date.today()
+    today = today or date.today()
     since = days_back_from(today, days)
     return paginate(
         f"{META_BASE}/{ad_account_id}/insights",
         {
             "access_token": token,
-            **ATTRIBUTION,
             "level": "ad",
-            "time_range": json.dumps({"since": fmt_date(since), "until": fmt_date(today)}),
+            "time_range": json.dumps({"since": fmt_date(since), "until": fmt_date(today - timedelta(days=1))}),
             "fields": "ad_id,ad_name,adset_id,campaign_id,campaign_name,spend,impressions,actions,action_values,conversions",
             "limit": 500,
         },
@@ -242,7 +218,7 @@ def pull_per_ad_insights(ad_account_id: str, token: str, days: int = 30) -> list
     )
 
 
-def pull_per_ad_monthly(ad_account_id: str, token: str, months: int = 12) -> list[dict]:
+def pull_per_ad_monthly(ad_account_id: str, token: str, months: int = 12, *, today: date | None = None) -> list[dict]:
     """Per-ad insights at MONTHLY granularity over the last N months.
 
     One row per ad per delivering month. Heavier than the 30d per-ad pull
@@ -250,7 +226,8 @@ def pull_per_ad_monthly(ad_account_id: str, token: str, months: int = 12) -> lis
     material-gate the result for large accounts. Powers decay-vs-scale
     trajectories and the CPA shift-share decomposition.
     """
-    today = date.today()
+    FAILED_AD_MONTHS.clear()
+    today = today or date.today()
     out: list[dict] = []
     for i in range(months, 0, -1):
         ms = months_back_from(today, i)
@@ -266,7 +243,6 @@ def pull_per_ad_monthly(ad_account_id: str, token: str, months: int = 12) -> lis
                 f"{META_BASE}/{ad_account_id}/insights",
                 {
                     "access_token": token,
-                    **ATTRIBUTION,
                     "level": "ad",
                     "time_range": json.dumps({"since": fmt_date(ms), "until": fmt_date(until)}),
                     "fields": "ad_id,ad_name,adset_id,campaign_id,campaign_name,spend,impressions,inline_link_clicks,actions,action_values,conversions,video_thruplay_watched_actions,date_start,date_stop",
@@ -288,14 +264,14 @@ def pull_per_ad_monthly(ad_account_id: str, token: str, months: int = 12) -> lis
     return out
 
 
-def pull_activities(ad_account_id: str, token: str, days: int = 730) -> list[dict]:
+def pull_activities(ad_account_id: str, token: str, days: int = 730, *, today: date | None = None) -> list[dict]:
     """Account-level edit/launch activity log, chunked to avoid Meta 500s."""
-    today = date.today()
+    today = today or date.today()
     since = days_back_from(today, days)
     out: list[dict] = []
     chunk_start = since
     while chunk_start < today:
-        chunk_end = min(chunk_start + timedelta(days=30), today)
+        chunk_end = min(chunk_start + timedelta(days=29), today - timedelta(days=1))
         try:
             out.extend(
                 paginate(
@@ -320,14 +296,14 @@ def pull_activities(ad_account_id: str, token: str, days: int = 730) -> list[dic
     return out
 
 
-def pull_reach_monthly(ad_account_id: str, token: str, months: int = 6) -> dict:
+def pull_reach_monthly(ad_account_id: str, token: str, months: int = 6, *, today: date | None = None) -> dict:
     """Reach and frequency by calendar month, at account level and at campaign level.
 
     Reach is deduplicated by Meta at the level requested, so the account rows are
     true account-wide reach. Rows must never be added together across campaigns
     or months.
     """
-    since, until = complete_month_range(date.today(), months)
+    since, until = complete_month_range(today or date.today(), months)
     out = {}
     for level in ("account", "campaign"):
         fields = "spend,impressions,reach,frequency,cpm,inline_link_clicks,actions,action_values,conversions,date_start,date_stop"
@@ -337,7 +313,6 @@ def pull_reach_monthly(ad_account_id: str, token: str, months: int = 6) -> dict:
             f"{META_BASE}/{ad_account_id}/insights",
             {
                 "access_token": token,
-                **ATTRIBUTION,
                 "level": level,
                 "time_increment": "monthly",
                 "time_range": json.dumps({"since": fmt_date(since), "until": fmt_date(until)}),
@@ -362,14 +337,13 @@ BREAKDOWNS = {
 }
 
 
-def pull_breakdown_monthly(ad_account_id: str, token: str, breakdowns: str, months: int = 3) -> list[dict]:
+def pull_breakdown_monthly(ad_account_id: str, token: str, breakdowns: str, months: int = 3, *, today: date | None = None) -> list[dict]:
     """Account-level insights by calendar month for one breakdown (for example "age,gender")."""
-    since, until = complete_month_range(date.today(), months)
+    since, until = complete_month_range(today or date.today(), months)
     rows = paginate(
         f"{META_BASE}/{ad_account_id}/insights",
         {
             "access_token": token,
-            **ATTRIBUTION,
             "level": "account",
             "breakdowns": breakdowns,
             "time_increment": "monthly",
@@ -384,19 +358,18 @@ def pull_breakdown_monthly(ad_account_id: str, token: str, breakdowns: str, mont
     return rows
 
 
-def pull_attribution_windows(ad_account_id: str, token: str, months: int = 3) -> list[dict]:
+def pull_attribution_windows(ad_account_id: str, token: str, months: int = 3, *, today: date | None = None) -> list[dict]:
     """Account-level results for the last complete months, split by attribution window.
 
     Each action comes back with one value per window (1d_click, 7d_click, ...), so the
     audit can show how much the result depends on the window chosen.
     """
-    since, until = complete_month_range(date.today(), months)
+    since, until = complete_month_range(today or date.today(), months)
     return paginate(
         f"{META_BASE}/{ad_account_id}/insights",
         {
             "access_token": token,
             "level": "account",
-            **ATTRIBUTION,
             "action_attribution_windows": json.dumps(ATTRIBUTION_WINDOWS),
             "time_range": json.dumps({"since": fmt_date(since), "until": fmt_date(until)}),
             "fields": "spend,actions,action_values,conversions,date_start,date_stop",

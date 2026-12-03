@@ -193,7 +193,7 @@ def render(account_map: dict) -> str:
                     fmt,
                     str(format_count[fmt]),
                     fmt_money(sp, currency),
-                    fmt_pct(sp / format_total * 100),
+                    fmt_pct(sp / total_spend * 100),
                 ])
             rows.append([
                 "(no format detected)",
@@ -203,7 +203,7 @@ def render(account_map: dict) -> str:
             ])
             sections.append(f"\n### Format mix from ad names (naming-confidence: {confidence})")
             sections.append(md_table(
-                ["Format", "# creatives", "30d spend", "Share of detected-format spend"],
+                ["Format", "# creatives", "30d spend", "Share of named-ad spend"],
                 rows,
             ))
         else:

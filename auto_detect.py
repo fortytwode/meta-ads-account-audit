@@ -7,7 +7,7 @@ import statistics
 from collections import Counter, defaultdict
 from typing import Any
 
-from _shared import get_action, get_conversion, get_event_value, currency_symbol, purchase_type, get_purchase_value, get_purchases
+from _shared import get_action, get_conversion, get_event_value, currency_symbol, purchase_type, purchase_value_entry, get_purchases
 
 
 # Conversion event candidates we look for (in priority order per array).
@@ -69,32 +69,37 @@ def detect_objectives(
         po = a.get("promoted_object") or {}
         custom_event = po.get("custom_event_type") if isinstance(po, dict) else None
         cid = a.get("campaign_id")
-        obj = camp_obj.get(cid, "UNKNOWN")
+        obj = camp_obj.get(cid) or "UNKNOWN"
         adset_to_track[a["id"]] = (obj, og, custom_event)
 
     by_track: dict[tuple[str, str, str | None], dict] = defaultdict(lambda: {
         "spend": 0.0, "primary_event_count": 0.0, "value": 0.0, "purchases": 0.0,
-        "campaign_ids": set(), "adset_ids": set(),
+        "campaign_ids": set(), "adset_ids": set(), "reported_value_rows": 0, "missing_value_spend": 0.0,
     })
     ptype = purchase_type(per_adset_insights_30d)
 
     # 2. Aggregate per-adset insights into tracks
     for r in per_adset_insights_30d:
         adset_id = r.get("adset_id")
-        if adset_id not in adset_to_track:
-            continue
-        key = adset_to_track[adset_id]
+        key = adset_to_track.get(adset_id, (camp_obj.get(r.get("campaign_id")) or "UNKNOWN", "UNKNOWN", None))
         b = by_track[key]
         spend = float(r.get("spend", 0) or 0)
         b["spend"] += spend
-        b["campaign_ids"].add(r.get("campaign_id"))
-        b["adset_ids"].add(adset_id)
+        if r.get("campaign_id"):
+            b["campaign_ids"].add(r["campaign_id"])
+        if adset_id:
+            b["adset_ids"].add(adset_id)
         primary_event_field, _primary_array = PRIMARY_EVENT_BY_OPT.get((key[1], key[2]), (None, None))
         if primary_event_field:
             # Use get_event_value to look in both arrays, Meta returns the same event
             # in different arrays depending on account type (web vs app).
             b["primary_event_count"] += get_event_value(r, primary_event_field)
-        b["value"] += get_purchase_value(r, ptype)
+        _, value = purchase_value_entry(r, ptype)
+        if value is not None:
+            b["value"] += value
+            b["reported_value_rows"] += 1
+        elif spend > 0:
+            b["missing_value_spend"] += spend
         b["purchases"] += get_purchases(r, ptype)
 
     # 3. Build output sorted by spend
@@ -114,9 +119,10 @@ def detect_objectives(
             "active_campaigns_30d": len(b["campaign_ids"]),
             "active_adsets_30d": len(b["adset_ids"]),
             "blended_cpa_30d": round(cpa, 2) if cpa else None,
-            "purchase_value_30d": round(b["value"], 2),
+            "purchase_value_30d": round(b["value"], 2) if b["reported_value_rows"] else None,
+            "missing_purchase_value_spend_30d": round(b["missing_value_spend"], 2),
             "purchases_30d": round(b["purchases"], 1),
-            "roas_30d": round(b["value"] / b["spend"], 2) if b["spend"] and ptype else None,
+            "roas_30d": round(b["value"] / b["spend"], 2) if b["spend"] and b["reported_value_rows"] and not b["missing_value_spend"] else None,
         })
     return out
 
@@ -301,10 +307,7 @@ def derive_velocity_threshold(per_adset_insights: list, primary_event_name: str,
         spend = float(a.get("spend") or 0)
         if spend <= 0:
             continue
-        if primary_event_array == "conversions":
-            events = get_conversion(a.get("conversions", []), primary_event_name)
-        else:
-            events = get_action(a.get("actions", []), primary_event_name)
+        events = get_event_value(a, primary_event_name) if primary_event_name else 0
         if events > 0:
             cpas.append(spend / events)
     if not cpas:

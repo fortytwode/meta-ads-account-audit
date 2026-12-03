@@ -41,8 +41,7 @@ def _per_campaign_effective_budget(camp_meta: dict, adsets_in_camp: list, offset
     if camp_db:
         return camp_db
     adset_dbs = [_minor_to_unit(a.get("daily_budget"), offset) for a in adsets_in_camp]
-    adset_dbs = [b for b in adset_dbs if b]
-    if adset_dbs:
+    if adset_dbs and all(b is not None for b in adset_dbs):
         return sum(adset_dbs)
     return None
 
@@ -120,9 +119,10 @@ def render(account_map: dict) -> str:
         below_floor = below_2x = at_or_above_2x = None
 
     summary_rows = [
-        ["Active campaigns", str(n_active)],
+        ["Active campaigns", str(len(active_camps))],
+        ["Campaigns with comparable daily budgets", str(n_active)],
         ["1-adset CBO majority", f"Yes ({one_adset_cbo} of {n_active}, {cbo_majority*100:.0f}%)" if cbo_majority >= 0.5 else f"No ({one_adset_cbo} of {n_active})"],
-        ["Total daily budget", fmt_money(total_daily, currency) + "/day"],
+        ["Sum of comparable daily budgets", fmt_money(total_daily, currency) + "/day"],
         ["Median per-campaign daily budget", fmt_money(median_b, currency) + "/day"],
         ["P25 / P75", f"{fmt_money(p25_b, currency)} / {fmt_money(p75_b, currency)}"],
         ["Max per-campaign daily budget", fmt_money(max_b, currency) + "/day"],
@@ -159,20 +159,20 @@ def render(account_map: dict) -> str:
 
     # Group budgets by track
     by_track_budgets: dict[tuple, list[float]] = defaultdict(list)
-    for c, b, n in camp_budgets:
-        # Determine the track from the campaign's adsets (use first active adset as canonical)
+    for c in active_camps:
         adsets = adsets_by_camp.get(c["id"], [])
-        if not adsets:
-            continue
-        first = adsets[0]
-        og = first.get("optimization_goal") or "UNKNOWN"
-        po = first.get("promoted_object") or {}
-        ce = po.get("custom_event_type") if isinstance(po, dict) else None
-        obj = c.get("objective", "UNKNOWN")
-        # Per-cell effective: divide CBO budget by n adsets if multi-adset
-        cbo_db = _minor_to_unit(c.get("daily_budget"), offset)
-        per_cell_b = (cbo_db / n) if (cbo_db and n) else b
-        by_track_budgets[(obj, og, ce)].append(per_cell_b)
+        for adset in adsets:
+            campaign_budget = _minor_to_unit(c.get("daily_budget"), offset)
+            if campaign_budget is not None:
+                cell_budget = campaign_budget / len(adsets)
+            else:
+                cell_budget = _minor_to_unit(adset.get("daily_budget"), offset)
+            if cell_budget is None:
+                continue
+            po = adset.get("promoted_object") or {}
+            key = (c.get("objective") or "UNKNOWN", adset.get("optimization_goal") or "UNKNOWN",
+                   po.get("custom_event_type") if isinstance(po, dict) else None)
+            by_track_budgets[key].append(cell_budget)
 
     show_value = value_mode(account_map)["on"]
     track_rows = []
@@ -203,7 +203,7 @@ def render(account_map: dict) -> str:
         ] + ([f"{track['roas_30d']:.2f}" if track and track.get("roas_30d") is not None else DASH] if show_value else []))
 
     track_table = md_table(
-        ["Track", "Active camps", "Median per-cell budget", "Track CPA (30d)", "Implied events/day", "Buffer vs target"]
+        ["Track", "Budgeted active ad sets", "Median budget per ad set", "Track CPA (30d)", "Implied events/day", "Buffer vs target"]
         + (["Track ROAS (30d)"] if show_value else []),
         track_rows,
     )
@@ -221,4 +221,4 @@ def render(account_map: dict) -> str:
     else:
         headline = "Floor-vs-budget comparison unavailable (median CPA missing)."
 
-    return f"{header}\n\n{headline}\n\n{summary_table}\n\n### Per-track buffer analysis\n\n{track_table}\n"
+    return f"{header}\n\n{headline}\n\n{summary_table}\n\n### Per-track buffer analysis\n\nShared campaign budgets are shown as an equal-share estimate per active ad set. Actual allocation can differ.\n\n{track_table}\n"

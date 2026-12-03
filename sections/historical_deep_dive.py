@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from _shared import get_action, get_conversion, get_event_value, get_purchase_value, purchase_type  # noqa: E402
+from _shared import get_action, get_conversion, get_event_value, purchase_value_entry  # noqa: E402
 from sections._funnel import value_mode  # noqa: E402
 from sections._helpers import md_table, fmt_money, fmt_int, fmt_pct, DASH  # noqa: E402
 
@@ -84,11 +84,9 @@ def render(account_map: dict) -> str:
             by_month[m].append(r)
 
     sections = [header, "", intro]
-    show_value = value_mode(account_map)["on"]
-    ptype = purchase_type(rows) if show_value else None
-    # Months before value reporting started are unknown, not zero.
-    first_value_month = min(((r.get("month") or "")[:7] for r in rows if get_purchase_value(r, ptype) > 0),
-                            default="9999")
+    vm = value_mode(account_map)
+    show_value = vm["on"]
+    ptype = vm["purchase_type"] if show_value else None
     for i, a in enumerate(ranked, 1):
         start_month_full = a.get("start_month") or ""
         m = start_month_full[:7]
@@ -133,7 +131,7 @@ def render(account_map: dict) -> str:
             per_camp_summary.append({
                 "name": cn, "objective": obj, "spend": spend,
                 "primary_event": pe, "primary_event_count": pe_count, "cpa": cpa,
-                "value": get_purchase_value(r, ptype),
+                "value": purchase_value_entry(r, ptype)[1],
             })
         per_camp_summary.sort(key=lambda x: -x["spend"])
         top_n = per_camp_summary[:TOP_CAMPAIGNS_PER_DIVE]
@@ -150,7 +148,7 @@ def render(account_map: dict) -> str:
                 fmt_int(c["primary_event_count"]) if c["primary_event_count"] else DASH,
                 fmt_money(c["cpa"], currency) if c["cpa"] else DASH,
             ] + ([fmt_money(c["value"], currency), f"{c['value'] / c['spend']:.2f}" if c["spend"] else DASH]
-                 if show_value and ptype and m >= first_value_month else [DASH, DASH] if show_value else []))
+                 if show_value and c["value"] is not None else [DASH, DASH] if show_value else []))
         if rest_count > 0:
             table_rows.append([
                 f"_… plus {rest_count} more campaigns_",

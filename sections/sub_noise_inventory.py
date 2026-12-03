@@ -3,13 +3,14 @@
 Each row gets an auto-label from regex over the parent campaign name. Top 25 by
 30d spend; overflow noted.
 """
+from datetime import date, timedelta
 import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from _shared import get_event_value, get_purchase_value, purchase_type  # noqa: E402
+from _shared import get_event_value, purchase_value_entry  # noqa: E402
 from sections._funnel import value_mode  # noqa: E402
 from sections._helpers import md_table, fmt_money, fmt_int, DASH  # noqa: E402
 
@@ -76,9 +77,11 @@ def render(account_map: dict) -> str:
 
     # Compute trials/day per active adset
     adset_meta_by_id = {a["id"]: a for a in adsets_meta}
-    show_value = value_mode(account_map)["on"]
-    ptype = purchase_type(insights_30d) if show_value else None
+    vm = value_mode(account_map)
+    show_value = vm["on"]
+    ptype = vm["purchase_type"] if show_value else None
     candidates = []
+    unassessed = 0
     for r in insights_30d:
         adset_id = r.get("adset_id")
         meta = adset_meta_by_id.get(adset_id)
@@ -87,11 +90,24 @@ def render(account_map: dict) -> str:
         spend = float(r.get("spend") or 0)
         pe, _pa = adset_to_primary.get(adset_id, (None, None))
         if pe is None:
+            unassessed += 1
             # Track has unknown primary event (e.g. OTHER custom_event_type).
             # We can't compute events/day for it; skip rather than false-positive.
             continue
         events = get_event_value(r, pe)
-        events_per_day = events / 30.0
+        days = 30
+        if account_map.get("audit_date") and meta.get("created_time"):
+            # Bound exposure by the ad set's age and the actual insight period.
+            end = (date.fromisoformat(r["date_stop"][:10]) if r.get("date_stop") else
+                   date.fromisoformat(account_map["audit_date"]) - timedelta(days=1))
+            since = (date.fromisoformat(r["date_start"][:10]) if r.get("date_start") else
+                     end - timedelta(days=29))
+            first = max(since, date.fromisoformat(meta["created_time"][:10]))
+            days = (end - first).days + 1
+        if days <= 0:
+            unassessed += 1
+            continue
+        events_per_day = events / days
         if events_per_day >= floor:
             continue  # not sub-noise
         candidates.append({
@@ -104,16 +120,12 @@ def render(account_map: dict) -> str:
             "spend_30d": spend,
             "events_30d": events,
             "events_per_day": events_per_day,
-            "value_30d": get_purchase_value(r, ptype),
+            "value_30d": purchase_value_entry(r, ptype)[1],
         })
 
+    coverage = (f" {unassessed} active ad-set rows could not be assessed." if unassessed else "")
     if not candidates:
-        intro = (
-            f"No active sub-noise: every currently-delivering ad set produced "
-            f">= {floor} primary events/day over the trailing 30 days "
-            f"(meaningful-scope target: {target}/day)."
-        )
-        return f"{header}\n\n{intro}\n"
+        return f"{header}\n\nNo assessed active ad set fell below {floor} primary events per calendar day.{coverage}\n"
 
     # Sort by 30d spend, cap to MAX_ROWS
     candidates.sort(key=lambda x: -x["spend_30d"])
@@ -125,7 +137,8 @@ def render(account_map: dict) -> str:
     intro = (
         f"{len(candidates)} currently-active ad set(s) below the meaningful-scope floor of "
         f"{floor} events/day (median active CPA {median_cpa_str}; "
-        f"target {target}/day). Top {len(visible)} shown below by 30d spend."
+        f"target {target}/day). Top {len(visible)} shown below by 30d spend.{coverage} "
+        "Velocity uses calendar days in the window since creation, including paused days."
     )
 
     rows = []
@@ -137,7 +150,7 @@ def render(account_map: dict) -> str:
             fmt_money(c["spend_30d"], currency),
             fmt_int(c["events_30d"]) if c["events_30d"] else DASH,
             f"{c['events_per_day']:.2f}",
-            ] + ([f"{c['value_30d'] / c['spend_30d']:.2f}" if c["spend_30d"] and ptype else DASH] if show_value else [])
+            ] + ([f"{c['value_30d'] / c['spend_30d']:.2f}" if c["spend_30d"] and c["value_30d"] is not None else DASH] if show_value else [])
               + [_auto_label(c["campaign_name"])])
     if overflow > 0:
         rows.append([

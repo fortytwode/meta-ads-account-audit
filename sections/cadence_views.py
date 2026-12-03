@@ -54,7 +54,7 @@ def render(account_map: dict) -> str:
     activities = account_map.get("data", {}).get("activities_24mo") or []
 
     header = "## Cadence views"
-    sections = [header, ""]
+    sections = [header, "", "The most recent week runs through the audit date and may be partial."]
 
     # === A. Campaigns created per week (last 13 weeks) ===
     sections.append("### Campaigns created per week (last 13 weeks)")
@@ -116,7 +116,7 @@ def render(account_map: dict) -> str:
                             if x.get("effective_status") == "ACTIVE")
         rows = []
         today_week = _week_start(audit_date)
-        for i in range(13, -1, -1):
+        for i in range(12, -1, -1):
             wk = today_week - timedelta(weeks=i)
             total = edits_per_week.get(wk, 0)
             distinct_adsets_edited = sum(1 for (w, _o) in edits_per_adset_per_week if w == wk)
@@ -128,13 +128,12 @@ def render(account_map: dict) -> str:
                 f"{avg_per_active:.2f}",
             ])
         sections.append(md_table(
-            ["Week starting", "Total edits", "Distinct ad sets edited", "Per active ad set"],
+            ["Week starting", "Total edits", "Distinct objects edited", "Per active ad set"],
             rows,
         ))
         sections.append(
             "\n*Per active ad set* uses the current count of ACTIVE ad sets as the denominator. "
-            "A healthy cadence is < 1 edit per ad set per week (per Meta best practice; high cadence "
-            "triggers re-learning loops). 0 weeks recently = either healthy or post-handoff drop.\n"
+            "Account-level activity rows may include campaign edits.\n"
         )
 
     return "\n".join(sections) + "\n"

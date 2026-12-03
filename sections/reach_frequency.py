@@ -5,6 +5,8 @@ Reach is deduplicated by Meta at the level requested. Account rows are true
 account-wide reach per month. Nothing here is ever summed across campaigns or
 months, because reach does not add.
 """
+from statistics import median
+
 from sections._helpers import md_table, fmt_money, fmt_int, fmt_pct_delta, DASH
 from sections._funnel import get_funnel_spec, value_mode
 from _shared import get_event_value, get_purchase_value
@@ -35,10 +37,9 @@ def _row(r, event, currency, ptype=None):
 
 def _base_month(acct):
     """Earliest month with material spend: at least half the median month."""
-    spends = sorted(_f(r.get("spend")) for r in acct)
-    median = spends[len(spends) // 2]
+    threshold = median(_f(r.get("spend")) for r in acct) * 0.5
     for r in acct[:-1]:
-        if _f(r.get("spend")) >= median * 0.5 and _f(r.get("reach")) and _f(r.get("frequency")) and _f(r.get("cpm")):
+        if _f(r.get("spend")) >= threshold and _f(r.get("reach")) and _f(r.get("frequency")) and _f(r.get("cpm")):
             return r
     return None
 

@@ -10,7 +10,7 @@ import statistics
 import logging
 from typing import Any
 
-from _shared import get_action, get_conversion, get_event_value, get_purchase_value
+from _shared import get_event_value, purchase_value_entry
 
 logger = logging.getLogger(__name__)
 
@@ -29,11 +29,10 @@ def _series_for_metric(monthly_rows: list[dict], metric_key: str, primary_event_
         spend = float(r.get("spend", 0) or 0)
         if metric_key == "spend":
             out.append((month, spend))
-        elif metric_key == "purchase_value":
-            out.append((month, get_purchase_value(r, value_type)))
-        elif metric_key == "roas":
-            if spend > 0:  # a paused month has no ROAS; it is not a ROAS of zero
-                out.append((month, get_purchase_value(r, value_type) / spend))
+        elif metric_key in ("purchase_value", "roas"):
+            _, value = purchase_value_entry(r, value_type)
+            if value is not None and (metric_key == "purchase_value" or spend > 0):
+                out.append((month, value if metric_key == "purchase_value" else value / spend))
         elif metric_key == "primary_event_count":
             # Meta reports the same event under actions or conversions depending on the account.
             v = get_event_value(r, primary_event_name) if primary_event_name else 0.0
@@ -41,7 +40,8 @@ def _series_for_metric(monthly_rows: list[dict], metric_key: str, primary_event_
         elif metric_key == "primary_cpa":
             # Meta reports the same event under actions or conversions depending on the account.
             v = get_event_value(r, primary_event_name) if primary_event_name else 0.0
-            out.append((month, spend / v if v > 0 else 0.0))
+            if v > 0:
+                out.append((month, spend / v))
     out.sort(key=lambda x: x[0])
     return out
 
@@ -159,6 +159,10 @@ def detect(
     """
     out: list[dict] = []
     metrics = ["spend", "primary_event_count", "primary_cpa"] + (["purchase_value", "roas"] if value_type else [])
+    value_types = {
+        (r.get("month") or r.get("date_start") or "")[:7]: purchase_value_entry(r, value_type)[0]
+        for r in monthly_rows
+    } if value_type else {}
     for metric_key in metrics:
         if metric_key in ("primary_event_count", "primary_cpa") and not primary_event_name:
             continue
@@ -169,8 +173,22 @@ def detect(
             # Start where value reporting starts: earlier zeros are missing data, not a regime.
             first = next((i for i, (_m, v) in enumerate(series) if v > 0), len(series))
             series = series[first:]
-        out.extend(detect_zscore(series, metric_key, z_threshold, n_consecutive))
-        out.extend(detect_threshold_changes(series, metric_key, change_threshold_pct))
+        # A gap between observations cannot establish a monthly change or a
+        # sustained run. Keep each contiguous calendar period independent.
+        period = []
+        previous_index, previous_type = None, None
+        for month, value in series:
+            year, number = map(int, month[:7].split("-"))
+            index = year * 12 + number
+            kind = value_types.get(month[:7]) if metric_key in ("purchase_value", "roas") else None
+            if period and (index != previous_index + 1 or kind != previous_type):
+                out.extend(detect_zscore(period, metric_key, z_threshold, n_consecutive))
+                out.extend(detect_threshold_changes(period, metric_key, change_threshold_pct))
+                period = []
+            period.append((month, value))
+            previous_index, previous_type = index, kind
+        out.extend(detect_zscore(period, metric_key, z_threshold, n_consecutive))
+        out.extend(detect_threshold_changes(period, metric_key, change_threshold_pct))
     # Dedup by (metric, start_month, direction)
     seen = set()
     unique = []

@@ -39,7 +39,7 @@ def render(account_map: dict) -> str:
         track_names = ", ".join(o["track_id"] for o in unmapped_tracks[:3])
         h = {
             "id": f"H{h_idx}",
-            "claim": f"The {len(unmapped_tracks)} track(s) with `custom_event_type=OTHER` ({track_names}) are running on a defined custom event the team can name.",
+            "claim": f"The {len(unmapped_tracks)} track(s) with unmapped optimization events ({track_names}) have goals the team can identify.",
             "verdict": "Pending",
             "rationale": "Skill could not map to a known primary event. Confirm with team to add to the mapping; otherwise these tracks are dark from an audit perspective.",
         }
@@ -113,7 +113,7 @@ def render(account_map: dict) -> str:
         if share_below_2x >= 0.5:
             verdict = "Rejected"
             rationale = (
-                f"Fragmentation flag: {below_2x} of {len(budgets)} active campaigns "
+                f"Fragmentation flag: {below_2x} of {len(budgets)} active campaigns with a calculable daily budget "
                 f"({share_below_2x*100:.0f}%) sit below 2x the meaningful-scope floor "
                 f"(median per-campaign budget {_fmt_money(median_b, currency)}/day vs floor "
                 f"{_fmt_money(floor_b, currency)}/day). See Budget concentration section."
@@ -121,8 +121,8 @@ def render(account_map: dict) -> str:
         else:
             verdict = "Accepted"
             rationale = (
-                f"{len(budgets) - below_2x} of {len(budgets)} active campaigns sit at or above 2x "
-                f"the meaningful-scope floor. Most cells have headroom."
+                f"{len(budgets) - below_2x} of {len(budgets)} active campaigns with a calculable daily budget sit at or above 2x "
+                f"the meaningful-scope floor. Check allocation within each campaign."
             )
     else:
         verdict = "Pending"
@@ -140,8 +140,8 @@ def render(account_map: dict) -> str:
     if naming.get("confidence") == "low":
         h = {
             "id": f"H{h_idx}",
-            "claim": "Ad-naming convention is intentionally free-form, not a tracking gap.",
-            "verdict": "Rejected" if naming.get("match_rate", 0) < 0.3 else "Pending",
+            "claim": "The team intentionally uses a free-form naming convention.",
+            "verdict": "Pending",
             "rationale": (
                 f"Match rate is {naming.get('match_rate', 0):.0%}; "
                 "low confidence parsing limits per-creator and format-mix analysis. "
@@ -157,42 +157,34 @@ def render(account_map: dict) -> str:
     if rf["on"]:
         value_h = []
         d = rf["decomposition"]
-        if d and d["driver"]:
+        if d and d["driver"] and not d["latest_dropped"] and not d["low_volume"]:
             direction = "fall" if d["fell"] else "rise"
             value_h.append({
                 "claim": (f"The ROAS {direction} from {d['base']['roas']:.2f} ({d['base']['month']}) to "
-                          f"{d['last']['roas']:.2f} ({d['last']['month']}) is driven mainly by {_roas.LEVER_WORDS[d['driver']]}."),
+                          f"{d['last']['roas']:.2f} ({d['last']['month']}) has {_roas.LEVER_WORDS[d['driver']]} as its largest same-direction factor."),
                 "verdict": "Pending",
-                "rationale": ("Largest lever moving the same way as ROAS in the decomposition. Confirm with one check: hold the "
-                              "other three levers at their base-month values and see how much of the change remains."),
+                "rationale": ("The identity allocates the observed change. Verify measurement and check whether the factor moved within comparable campaigns."),
             })
         cc = rf["campaigns"]
         if cc:
-            month, acct, rows = cc
-            weak = [c for c in rows if c["note"] in ("large spend, below-account ROAS", "large spend, no purchases")]
+            month, _, rows = cc
+            weak = _roas.weak_campaigns(rows)
             if weak:
                 c = weak[0]
                 value_h.append({
-                    "claim": (f"The low ROAS on the campaign holding {c['share'] * 100:.0f}% of {month} spend "
-                              f"({c['roas']:.2f} against {acct:.2f}) is real, not a reporting gap."),
+                    "claim": (f"First-party purchase records support the reported results for {c['name'][:55]}, "
+                              f"which held {c['share'] * 100:.0f}% of the campaign rows' spend in {month}."),
                     "verdict": "Pending",
-                    "rationale": ("iOS app campaigns can report little purchase value to Meta. Compare the campaign's "
-                                  "purchases with your own order data for the same dates before acting."),
+                    "rationale": "Reconcile purchase counts, value, and attribution for the same dates.",
                 })
         mg = rf["marginal"]
-        if mg and mg["average"]:
-            ratio = mg["value"] / mg["average"]
-            # One month pair: reject only on a clear shortfall, accept only inside a band.
-            verdict = ("Pending" if mg["low_volume"] else "Rejected" if ratio < 0.7
-                       else "Accepted" if ratio <= 1.3 else "Pending")
+        if mg:
             value_h.append({
-                "claim": "Added budget returns about the same per dollar as the existing budget.",
-                "verdict": verdict,
-                "rationale": (f"From {mg['prev']} to {mg['month']} "
-                              + ("spend rose and revenue fell, " if mg["revenue_fell"]
-                                 else "spend rose and revenue did not, " if mg["value"] <= 0
-                                 else f"each added dollar returned {mg['value']:.2f}, ")
-                              + f"against an average ROAS of {mg['average']:.2f}."
+                "claim": "Incremental budget returns about the same per unit of spend as the existing budget.",
+                "verdict": "Pending",
+                "rationale": (f"From {mg['prev']} to {mg['month']}, attributed purchase value changed by "
+                              f"{mg['value']:+.2f} per unit of added spend. The later month had an average ROAS "
+                              f"of {mg['average']:.2f}. Use a controlled test to estimate incremental return."
                               + (" Low volume: directional only." if mg["low_volume"] else "")),
             })
         hypotheses = value_h + hypotheses

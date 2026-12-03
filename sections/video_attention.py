@@ -13,12 +13,18 @@ HEADER = "## Video hook and hold"
 
 def render(account_map: dict) -> str:
     cs = account_map.get("creative_summary") or {}
+    recent = cs.get("video_recent_months") or []
+    failed = set(cs.get("failed_months") or [])
+    missing = failed.intersection(recent)
+    if missing:
+        return f"{HEADER}\n\nThe per-ad pull failed for {', '.join(sorted(missing))}, leaving the video window incomplete.\n"
+    if not recent:
+        return f"{HEADER}\n\nNo per-ad monthly data available.\n"
     video = cs.get("video") or []
     if not video:
-        return f"{HEADER}\n\nNo video ads with 3-second plays in the last three complete months.\n"
+        return f"{HEADER}\n\nNo ads had enough reported 3-second plays to clear the video threshold in the latest complete months shown.\n"
     fs = get_funnel_spec(account_map)
     currency, label = fs.get("currency") or "USD", fs.get("primary_label") or "conversion"
-    recent = cs.get("video_recent_months") or []
     has_value = bool(cs.get("value")) and value_mode(account_map)["on"]
     headers = ["Ad", "Spend", "Hook rate", "Hold rate", f"{label.capitalize()}s", f"Cost per {label}"]
     if has_value:
@@ -38,6 +44,9 @@ def render(account_map: dict) -> str:
            f"Top {len(video)} of {cs.get('video_ads_total', len(video))} video ads by spend, "
            f"{recent[0]} to {recent[-1]}." if recent else "", "",
            md_table(headers, rows), "",
+           "Video is inferred from ads with complete reported 3-second plays and a hook rate of at least 5% "
+           "over these months. The cost and return comparisons cover that group. Hold is withheld when a row "
+           "reported plays but omitted ThruPlays. "
            "Hook rate is 3-second plays divided by impressions. Hold rate is ThruPlays divided by 3-second plays. "
            "A ThruPlay is 15 seconds or the full video, so short videos score higher on hold: compare videos of "
            "similar length. Autoplay inflates 3-second plays on some placements, so compare ads with each other, "

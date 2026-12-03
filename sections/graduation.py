@@ -85,10 +85,11 @@ def _cross_track_block(account_map: dict) -> str:
         rank = track_rank_lookup.get(track_key, 0)
         if rank == 0:
             continue
-        ad_name = r.get("ad_name", "").strip()
-        if not ad_name:
+        ad_name = (r.get("ad_name") or "").strip()
+        spend = float(r.get("spend") or 0)
+        if not ad_name or spend <= 0:
             continue
-        by_name[ad_name][rank]["spend"] += float(r.get("spend") or 0)
+        by_name[ad_name][rank]["spend"] += spend
         by_name[ad_name][rank]["count"] += 1
 
     cheap_creatives = {n: v[cheap_rank] for n, v in by_name.items() if cheap_rank in v}
@@ -125,15 +126,14 @@ def _test_to_scale_block(account_map: dict) -> str:
 
     def ctype(cid):
         n = camps.get(cid, "").lower()
-        if "scal" in n:
+        if re.search(r"\bscal(?:e|ed|ing)\b", n.replace("_", " ")):
             return "scaling"
-        if "test" in n:
+        if re.search(r"\btest(?:s|ing)?\b", n.replace("_", " ")):
             return "testing"
         return "other"
 
-    has_test = any("test" in n.lower() for n in camps.values())
-    has_scale = any("scal" in n.lower() for n in camps.values())
-    if not (has_test and has_scale):
+    campaign_types = {ctype(cid) for cid in camps}
+    if not {"testing", "scaling"} <= campaign_types:
         return ""
 
     test_first, scale_first = {}, {}
@@ -142,25 +142,25 @@ def _test_to_scale_block(account_map: dict) -> str:
         if ct == "other":
             continue
         bc = _base_concept(a.get("name"))
-        month = (a.get("created_time") or "")[:7]
-        if not bc or not month:
+        created = (a.get("created_time") or "")[:10]
+        if not bc or not created:
             continue
         store = test_first if ct == "testing" else scale_first
-        if bc not in store or month < store[bc]:
-            store[bc] = month
+        if bc not in store or created < store[bc]:
+            store[bc] = created
     if not test_first and not scale_first:
         return ""
 
     tested = set(test_first)
-    graduated = set(scale_first) & tested
+    graduated = {bc for bc in tested & scale_first.keys() if scale_first[bc] >= test_first[bc]}
     grad_rate = (len(graduated) / len(tested) * 100) if tested else 0.0
 
-    months = sorted(set(list(test_first.values()) + list(scale_first.values())))
     tb, gb = defaultdict(int), defaultdict(int)
-    for m in test_first.values():
-        tb[m] += 1
-    for m in scale_first.values():
-        gb[m] += 1
+    for created in test_first.values():
+        tb[created[:7]] += 1
+    for bc in graduated:
+        gb[scale_first[bc][:7]] += 1
+    months = sorted(tb.keys() | gb.keys())
     month_table = md_table(["Month", "New concepts tested", "Graduated to scaling"],
                            [[m, str(tb[m]), str(gb[m])] for m in months])
 
@@ -190,7 +190,7 @@ def _test_to_scale_block(account_map: dict) -> str:
     # when concepts tie on spend (e.g. zero-spend graduations).
     for bc in sorted(graduated, key=lambda x: (-spend_by.get(x, 0), x))[:15]:
         sp, ev = spend_by.get(bc, 0), events_by.get(bc, 0)
-        tm, sm = test_first.get(bc, DASH), scale_first.get(bc, DASH)
+        tm, sm = test_first[bc][:7], scale_first[bc][:7]
         lag = DASH
         if tm != DASH and sm != DASH and sm >= tm:
             lag = f"{(int(sm[:4])*12+int(sm[5:7])) - (int(tm[:4])*12+int(tm[5:7]))}mo"
@@ -212,23 +212,26 @@ def _test_to_scale_block(account_map: dict) -> str:
         "### Testing -> Scaling graduation (month by month)\n\n"
         f"**{len(tested)} concepts tested, {len(graduated)} graduated to a scaling campaign "
         f"({grad_rate:.0f}%).** {metric_note} Concepts matched "
-        f"by normalized base name; a small amount of lag noise is expected when an original test ad "
-        f"predates the pulled ad window."
+        "by normalized base name. A concept qualifies when its first recorded scaling ad was created "
+        "on or after its first recorded testing ad."
     )
     return f"{intro}\n\n{month_table}\n\n{grad_table}"
 
 
 def _trajectory_graduation_block(account_map: dict) -> str:
-    """Name-independent graduation via SPEND TRAJECTORY, for accounts without a
+    """Graduation via spend trajectory for accounts without a
     Testing/Scaling campaign naming split. A concept 'graduates' when its monthly
     spend crosses a scale threshold (75th pct of concept-month spend). Uses per-ad
     monthly history; returns '' when that is unavailable.
     """
-    import statistics
     data = account_map.get("data", {})
     rows = data.get("insights_per_ad_monthly") or []
     if not rows:
         return ""
+    failed = (account_map.get("creative_summary") or {}).get("failed_months") or []
+    if failed:
+        return ("### Graduation by spend trajectory\n\n"
+                f"Per-ad delivery history is incomplete for {', '.join(failed)}.")
     spec = get_funnel_spec(account_map)
     pe = spec.get("primary_event")
     label = spec.get("primary_label") or "conversion"
@@ -260,6 +263,8 @@ def _trajectory_graduation_block(account_map: dict) -> str:
     val_at_scale = defaultdict(float)
     for bc, months in cm.items():
         for m in sorted(months):
+            if months[m]["spend"] <= 0:
+                continue
             if bc not in test_first:
                 test_first[bc] = m
             if months[m]["spend"] >= scale_threshold:
@@ -281,7 +286,7 @@ def _trajectory_graduation_block(account_map: dict) -> str:
         tb[m] += 1
     for m in scale_first.values():
         gb[m] += 1
-    month_table = md_table(["Month", "New concepts launched", "Reached scale"],
+    month_table = md_table(["Month", "Concepts with first observed spend", "Reached scale"],
                            [[m, str(tb[m]), str(gb[m])] for m in months])
 
     grad_rows = []
@@ -294,16 +299,16 @@ def _trajectory_graduation_block(account_map: dict) -> str:
         grad_rows.append([bc[:40], tm, sm, lag, fmt_money(sp / ev, currency) if ev else DASH]
                          + ([f"{val_at_scale.get(bc, 0) / sp:.2f}" if sp and ptype else DASH] if show_value else []))
     grad_table = md_table(
-        ["Graduated concept", "First launched", "Reached scale", "Lag", f"{label.capitalize()} CPA (at scale)"]
+        ["Graduated concept", "First observed spend", "Reached scale", "Lag", f"{label.capitalize()} CPA (at scale)"]
         + (["ROAS (at scale)"] if show_value else []),
         grad_rows,
     )
 
     intro = (
         "### Graduation by spend trajectory (no Testing/Scaling naming detected)\n\n"
-        f"**{len(tested)} concepts launched, {len(graduated)} reached scale ({grad_rate:.0f}%).** "
+        f"**{len(tested)} concepts with spend, {len(graduated)} reached scale ({grad_rate:.0f}%).** "
         f"Scale = a concept-month spend at or above the 75th-percentile bar ({fmt_money(scale_threshold, currency)}); "
-        f"name-independent, inferred from monthly spend trajectory. {label.capitalize()} CPA is measured over the "
+        f"based on normalized ad names and retained monthly ad rows. {label.capitalize()} CPA is measured over the "
         "concept's at-scale months."
     )
     return f"{intro}\n\n{month_table}\n\n{grad_table}"

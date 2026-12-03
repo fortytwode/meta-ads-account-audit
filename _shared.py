@@ -3,6 +3,7 @@
 Loads credentials, paginates Meta API responses, extracts named actions/conversions.
 No business logic here.
 """
+import math
 import os
 import re
 import time
@@ -10,12 +11,14 @@ import logging
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
 import requests
 from dotenv import load_dotenv
 
 logger = logging.getLogger(__name__)
 
-META_API_VERSION = "v21.0"
+META_API_VERSION = "v27.0"
 META_BASE = f"https://graph.facebook.com/{META_API_VERSION}"
 MAX_RETRIES = 6
 
@@ -51,19 +54,14 @@ def scrub(text) -> str:
     return re.sub(r"access_token=[^&\s'\"]+", "access_token=***", str(text))
 
 
-def paginate(url: str, params: dict, max_pages: int = 50, timeout: int = 60) -> list[dict]:
-    """Paginate a Meta API endpoint with bounded retry/backoff. Returns flat list of results.
-
-    Errors raised from here never contain the request URL, because the URL carries
-    the access token.
-    """
-    out: list[dict] = []
-    pages = 0
+def _get_json(url, params, token, timeout):
+    """Retry transient errors and keep credentials out of URLs and diagnostics."""
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
     backoff = 1
-    failures = 0  # consecutive failed attempts on the current page
-    while url and pages < max_pages:
+    failures = 0
+    while True:
         try:
-            r = requests.get(url, params=params, timeout=timeout)
+            r = requests.get(url, params=params, headers=headers, timeout=timeout)
         except requests.exceptions.RequestException as e:
             failures += 1
             if failures > MAX_RETRIES:
@@ -84,9 +82,12 @@ def paginate(url: str, params: dict, max_pages: int = 50, timeout: int = 60) -> 
                 or err.get("is_transient") or err.get("code") in TRANSIENT_CODES
             )
             if not transient:
+                message = str(err.get("message") or "no message")
+                if token:
+                    message = message.replace(token, "***")
                 raise RuntimeError(
                     f"Meta API rejected the request ({r.status_code}, code {err.get('code')}): "
-                    f"{scrub(err.get('message') or 'no message')}"
+                    f"{scrub(message)}"
                 )
             failures += 1
             if failures > MAX_RETRIES:
@@ -100,17 +101,32 @@ def paginate(url: str, params: dict, max_pages: int = 50, timeout: int = 60) -> 
             time.sleep(wait)
             backoff = min(backoff * 2, 16)
             continue
-        failures = 0
         data = r.json()
         if "error" in data:
-            raise RuntimeError(f"Meta API error: {scrub(data['error'])}")
-        out.extend(data.get("data", []))
-        url = data.get("paging", {}).get("next")
-        params = None  # Meta returns next URL with params already embedded
-        pages += 1
-        backoff = 1
-    if pages >= max_pages:
-        logger.warning("paginate hit max_pages=%d, may be truncated", max_pages)
+            raise RuntimeError("Meta returned an error in the response")
+        return data
+
+
+def paginate(url: str, params: dict, max_pages: int = 50, timeout: int = 60) -> list[dict]:
+    """Collect complete results or raise when the configured page limit is exceeded."""
+    params = dict(params)
+    token = params.pop("access_token", None)
+    out = []
+    for _ in range(max_pages):
+        data = _get_json(url, params, token, timeout)
+        out.extend(data["data"])
+        next_url = data.get("paging", {}).get("next")
+        if not next_url:
+            break
+        parts = urlsplit(next_url)
+        if parts.scheme != "https" or parts.netloc != "graph.facebook.com":
+            raise RuntimeError("Unexpected pagination destination in Meta response")
+        query = urlencode([(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True)
+                           if k != "access_token"])
+        url = urlunsplit(parts._replace(query=query))
+        params = None
+    else:
+        raise RuntimeError(f"Meta query exceeded {max_pages} pages; results are incomplete")
     return out
 
 
@@ -143,39 +159,57 @@ def get_event_value(row: dict, event_name: str) -> float:
     return get_action(row.get("actions") or [], event_name)
 
 
-# Purchase action types, most complete first. omni_purchase already combines web,
-# app and offline purchases, so the first type present is used alone, never summed.
+# Purchase types overlap. A row contributes at most one value and one count.
 PURCHASE_TYPES = [
     "omni_purchase", "purchase", "offsite_conversion.fb_pixel_purchase",
     "app_custom_event.fb_mobile_purchase", "onsite_web_purchase", "onsite_web_app_purchase",
 ]
 
 
+def _purchase_values(row: dict) -> dict:
+    values = {}
+    for action in row.get("action_values") or []:
+        kind = action.get("action_type")
+        if kind in PURCHASE_TYPES:
+            try:
+                value = float(action.get("value"))
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(value):
+                values.setdefault(kind, value)
+    return values
+
+
 def purchase_type(rows: list) -> str | None:
-    """The purchase action type that carries value in these rows (first match in PURCHASE_TYPES)."""
-    present = {a.get("action_type") for r in rows or [] for a in (r.get("action_values") or [])
-               if float(a.get("value") or 0) > 0}
+    """Preferred purchase value type for a window, using the broadest supported total."""
+    present = {kind for row in rows or [] for kind, value in _purchase_values(row).items() if value > 0}
     return next((t for t in PURCHASE_TYPES if t in present), None)
 
 
+def purchase_value_entry(row: dict, ptype: str | None) -> tuple[str | None, float | None]:
+    """Return the chosen value type and amount, preserving explicit zero vs omission."""
+    if not ptype:
+        return None, None
+    values = _purchase_values(row)
+    if ptype in values:
+        return ptype, values[ptype]
+    kind = next((t for t in PURCHASE_TYPES if t in values), None)
+    return kind, values.get(kind)
+
+
 def get_purchase_value(row: dict, ptype: str | None) -> float:
-    """Purchase conversion value (revenue Meta attributes) for one row."""
-    return get_action(row.get("action_values"), ptype) if ptype else 0.0
+    """Reported purchase value, using a single fallback type when the preferred type is absent."""
+    return purchase_value_entry(row, ptype)[1] or 0.0
 
 
 def get_purchases(row: dict, ptype: str | None) -> float:
-    """Purchase count for the action type the value comes from.
-
-    If Meta reports the value under one type and the count under another, fall
-    back to the first purchase type that has a count (still one type, never a sum).
-    """
+    """Count purchases for the selected value type, or a single count type when value is absent."""
+    kind, _ = purchase_value_entry(row, ptype)
+    if kind:
+        return get_event_value(row, kind)
     if not ptype:
         return 0.0
-    for t in [ptype] + [x for x in PURCHASE_TYPES if x != ptype]:
-        v = get_action(row.get("actions"), t)
-        if v:
-            return v
-    return 0.0
+    return next((n for n in (get_event_value(row, t) for t in [ptype, *PURCHASE_TYPES]) if n > 0), 0.0)
 
 
 # Currency metadata
@@ -189,7 +223,7 @@ CURRENCY_META: dict[str, tuple[str, int]] = {
     "INR": ("₹", 2), "BRL": ("R$", 2), "MXN": ("$", 2), "ZAR": ("R", 2),
     "CHF": ("CHF ", 2), "SEK": ("kr ", 2), "NOK": ("kr ", 2), "DKK": ("kr ", 2),
     "PLN": ("zł ", 2), "AED": ("AED ", 2), "SAR": ("SAR ", 2), "TRY": ("₺", 2),
-    "THB": ("฿", 2), "IDR": ("Rp ", 2), "PHP": ("₱", 2), "MYR": ("RM ", 2),
+    "THB": ("฿", 2), "IDR": ("Rp ", 0), "CRC": ("₡", 0), "PHP": ("₱", 2), "MYR": ("RM ", 2),
     # Zero-decimal currencies (offset 1):
     "JPY": ("¥", 0), "KRW": ("₩", 0), "VND": ("₫", 0), "CLP": ("$", 0),
     "ISK": ("kr ", 0), "HUF": ("Ft ", 0), "TWD": ("NT$", 0), "COP": ("$", 0),

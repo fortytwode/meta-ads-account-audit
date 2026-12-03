@@ -1,12 +1,4 @@
-"""Per-track current state, Active vs 30d cumulative.
-
-Active = adsets currently delivering (effective_status==ACTIVE).
-30d cumulative = the numbers already in account_map['objectives'] (computed in Phase 1).
-
-Active *spend* requires per-adset 30d insights filtered to ACTIVE adsets, that
-join is implemented in Phase 3, so for now we show the count of currently-active
-adsets per track but mark active spend as "n/a (Phase 3)".
-"""
+"""Current ad-set status and results over the last 30 complete days."""
 from collections import defaultdict
 from sections._helpers import md_table, fmt_money, fmt_int, DASH
 from sections._funnel import value_mode
@@ -35,13 +27,16 @@ def render(account_map: dict) -> str:
         if cid:
             track_active_camps[key].add(cid)
 
+    spend_rows = account_map.get("data", {}).get("insights_per_adset_30d")
+    spend_by_adset = defaultdict(float)
+    for row in spend_rows or []:
+        spend_by_adset[row.get("adset_id")] += float(row.get("spend") or 0)
+
     header = "## Per-track current state"
     intro = (
         "Each optimization track (a unique `objective × optimization_goal × custom_event_type`) "
-        "is shown side-by-side with two columns: **Active** = adsets currently delivering "
-        "(effective_status=ACTIVE). **30d cumulative** = total spend and primary events over "
-        "the trailing 30-day window, including paused adsets that ran during the window. "
-        "Active spend column is computed in Phase 3 (requires per-adset 30d filter)."
+        "shows current active status alongside delivery over the last 30 complete days. "
+        "Active spend is the portion of those 30 days' spend from ad sets currently marked ACTIVE."
     )
     if not objectives:
         return f"{header}\n\n{intro}\n\nNo optimization tracks detected.\n"
@@ -57,12 +52,15 @@ def render(account_map: dict) -> str:
             o["track_id"],
             primary_event,
             f"{n_active_adsets} adsets / {n_active_camps} camps",
-            "n/a (Phase 3)",
+            fmt_money(sum(spend_by_adset[aid] for aid in track_active_adsets[key]), currency)
+            if spend_rows is not None else DASH,
             f"{o.get('active_adsets_30d', 0)} adsets / {o.get('active_campaigns_30d', 0)} camps",
             fmt_money(o.get("total_spend_30d"), currency),
-            fmt_int(o.get("primary_event_count_30d") or 0),
+            fmt_int(o.get("primary_event_count_30d")) if o.get("primary_event") else DASH,
             fmt_money(o.get("blended_cpa_30d"), currency) if o.get("blended_cpa_30d") else DASH,
-        ] + ([fmt_money(o.get("purchase_value_30d"), currency) if o.get("roas_30d") is not None else DASH,
+        ] + ([fmt_money(o.get("purchase_value_30d"), currency) +
+               (" (partial)" if o.get("purchase_value_30d") is not None and o.get("missing_purchase_value_spend_30d") else "")
+               if o.get("roas_30d") is not None or "missing_purchase_value_spend_30d" in o else DASH,
               f"{o['roas_30d']:.2f}" if o.get("roas_30d") is not None else DASH] if show_value else []))
 
     table = md_table(

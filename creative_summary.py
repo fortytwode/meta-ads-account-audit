@@ -5,8 +5,9 @@ so counts cover every ad that delivered, not only the high-spend ones. Pure
 function, no I/O: the sections only render what this returns.
 """
 from collections import defaultdict
+from math import isfinite
 
-from _shared import get_action, get_event_value, get_purchase_value, get_purchases, purchase_type
+from _shared import get_event_value, get_purchase_value, get_purchases, purchase_type
 
 VIDEO_SHARE = 0.05   # 3-second plays on at least 5% of impressions -> Video
 LOW_VOLUME = 30      # fewer conversions than this in a comparison = directional only
@@ -20,17 +21,27 @@ def _f(v) -> float:
         return 0.0
 
 
-def _thruplays(row: dict) -> float:
-    return sum(_f(a.get("value")) for a in row.get("video_thruplay_watched_actions") or [])
+def _reported_counts(actions, action_type=None):
+    counts = []
+    for action in actions or []:
+        if action_type is not None and action.get("action_type") != action_type:
+            continue
+        try:
+            count = float(action.get("value"))
+        except (TypeError, ValueError):
+            continue
+        if isfinite(count) and count >= 0:
+            counts.append(count)
+    return counts
 
 
-def classify_format(impressions: float, plays_3s: float) -> str:
+def classify_format(impressions: float, plays_3s: float | None) -> str:
     """Video / Static from delivery, never from the ad name.
 
     Image ads can record a trickle of video plays (music or motion added by Meta),
     so a small non-zero share is reported as "Mixed or unclear" instead of guessed.
     """
-    if impressions <= 0:
+    if impressions <= 0 or plays_3s is None:
         return "Mixed or unclear"
     share = plays_3s / impressions
     if share >= VIDEO_SHARE:
@@ -45,29 +56,42 @@ def _months_between(a: str, b: str) -> int:
     return (int(b[:4]) - int(a[:4])) * 12 + int(b[5:7]) - int(a[5:7])
 
 
-def build(per_ad_monthly: list[dict], ads_meta: list[dict], primary_event: str | None) -> dict:
+def build(
+    per_ad_monthly: list[dict], ads_meta: list[dict], primary_event: str | None,
+    *, window_months: list[str] | None = None, failed_months: list[str] | None = None,
+) -> dict:
+    failed = sorted(set(failed_months or []))
+    requested = set(window_months or [])
     ptype = purchase_type(per_ad_monthly)
     created = {a.get("id"): (a.get("created_time") or "")[:7] for a in ads_meta if a.get("id")}
     ads: dict = {}
     for r in per_ad_monthly:
-        ad_id, month = r.get("ad_id"), (r.get("month") or "")[:7]
-        if not ad_id or not month:
+        ad_id, month = r.get("ad_id"), (r.get("month") or r.get("date_start") or "")[:7]
+        if not ad_id or not month or (requested and month not in requested):
             continue
         a = ads.setdefault(ad_id, {"name": r.get("ad_name") or "", "campaign": r.get("campaign_name") or "", "m": {}})
         m = a["m"].setdefault(month, defaultdict(float))
         m["spend"] += _f(r.get("spend"))
-        m["impressions"] += _f(r.get("impressions"))
+        impressions = _f(r.get("impressions"))
+        m["impressions"] += impressions
         m["clicks"] += _f(r.get("inline_link_clicks"))
-        m["plays_3s"] += get_action(r.get("actions"), "video_view")
-        m["thruplays"] += _thruplays(r)
+        plays = _reported_counts(r.get("actions"), "video_view")
+        thruplays = _reported_counts(r.get("video_thruplay_watched_actions"))
+        if plays:
+            m["plays_3s"] += plays[0]
+            if plays[0] > 0 and not thruplays:
+                m["missing_thruplays"] += 1
+        elif impressions > 0:
+            m["missing_plays"] += 1
+        m["thruplays"] += sum(thruplays)
         if primary_event:
             m["events"] += get_event_value(r, primary_event)
         m["value"] += get_purchase_value(r, ptype)
         m["purchases"] += get_purchases(r, ptype)
 
-    seen = sorted({mo for a in ads.values() for mo in a["m"]})
+    seen = sorted(requested or ({mo for a in ads.values() for mo in a["m"]} | set(failed)))
     if not seen:
-        return {"months": [], "ads": 0}
+        return {"months": [], "ads": 0, "failed_months": failed}
     # Continuous range, so a fully paused month still shows up (with zeros).
     months, cur = [], seen[0]
     while cur <= seen[-1]:
@@ -75,20 +99,25 @@ def build(per_ad_monthly: list[dict], ads_meta: list[dict], primary_event: str |
         y, m = int(cur[:4]), int(cur[5:7])
         cur = f"{y + (m == 12)}-{(m % 12) + 1:02d}"
     first_month = months[0]
+    ads = {
+        ad_id: a for ad_id, a in ads.items()
+        if any(m["impressions"] > 0 or m["spend"] > 0 for m in a["m"].values())
+    }
+    last3_months = months[-3:]
+    recent_incomplete = bool(set(failed).intersection(last3_months))
 
     for ad_id, a in ads.items():
         tot = defaultdict(float)
         for m in a["m"].values():
             for k, v in m.items():
                 tot[k] += v
-        a["total"] = dict(tot)
-        a["format"] = classify_format(tot["impressions"], tot["plays_3s"])
-        first_seen = min(a["m"])
+        a["format"] = classify_format(tot["impressions"], None if tot["missing_plays"] else tot["plays_3s"])
+        first_seen = min(mo for mo, m in a["m"].items() if m["impressions"] > 0 or m["spend"] > 0)
         c = created.get(ad_id) or ""
         # A creation date is the launch date when Meta gives one. Without it, an ad
         # already delivering in the first month may have launched earlier.
         a["launch"] = c or first_seen
-        a["launch_known"] = bool(c) or first_seen != first_month
+        a["launch_known"] = bool(c) or (first_seen != first_month and not any(mo < first_seen for mo in failed))
 
     launches = {mo: {f: 0 for f in FORMATS} for mo in months}
     before_window = 0
@@ -114,12 +143,16 @@ def build(per_ad_monthly: list[dict], ads_meta: list[dict], primary_event: str |
             cohorts[mo][key] += m["spend"]
 
     month_spend = {mo: sum(spend_fmt[mo].values()) for mo in months}
-    ranked = sorted(ads.values(), key=lambda a: -a["total"].get("spend", 0))
 
     # Fatigue: top spenders that delivered in each of the latest three months.
     fatigue = []
-    last3_months = months[-3:]
-    eligible = [x for x in ranked if len(months) >= 3 and all(mo in x["m"] for mo in last3_months)]
+    eligible = [
+        a for a in ads.values()
+        if len(months) >= 3 and not recent_incomplete and all(
+            mo in a["m"] and a["m"][mo]["spend"] > 0 for mo in last3_months
+        )
+    ]
+    eligible.sort(key=lambda a: -sum(a["m"][mo]["spend"] for mo in last3_months))
     for a in eligible[:10]:
         series = []
         for mo in last3_months:
@@ -145,20 +178,18 @@ def build(per_ad_monthly: list[dict], ads_meta: list[dict], primary_event: str |
     # Video attention over the last three complete months.
     recent = months[-3:]
     video = []
-    for a in ads.values():
-        if a["format"] != "Video":
-            continue
+    for a in ads.values() if not recent_incomplete else ():
         t = defaultdict(float)
         for mo in recent:
             for k, v in (a["m"].get(mo) or {}).items():
                 t[k] += v
-        if t["spend"] <= 0 or t["impressions"] <= 0:
+        if t["spend"] <= 0 or t["missing_plays"] or classify_format(t["impressions"], t["plays_3s"]) != "Video":
             continue
         video.append({
             "name": a["name"],
             "spend": round(t["spend"], 2),
             "hook": t["plays_3s"] / t["impressions"],
-            "hold": t["thruplays"] / t["plays_3s"] if t["plays_3s"] else None,
+            "hold": t["thruplays"] / t["plays_3s"] if not t["missing_thruplays"] else None,
             "events": t["events"],
             "cpa": t["spend"] / t["events"] if t["events"] else None,
             "purchases": t["purchases"],
@@ -168,7 +199,7 @@ def build(per_ad_monthly: list[dict], ads_meta: list[dict], primary_event: str |
 
     # Value view over the latest three months: who holds the spend vs who earns the revenue.
     value = None
-    if ptype:
+    if ptype and not recent_incomplete:
         tot = []
         for a in ads.values():
             s = sum((a["m"].get(mo) or {}).get("spend", 0) for mo in recent)
@@ -209,6 +240,7 @@ def build(per_ad_monthly: list[dict], ads_meta: list[dict], primary_event: str |
 
     return {
         "months": months,
+        "failed_months": failed,
         "value": value,
         "ads": len(ads),
         "ads_with_creation_date": sum(1 for i in ads if created.get(i)),

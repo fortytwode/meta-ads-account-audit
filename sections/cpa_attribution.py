@@ -1,12 +1,12 @@
 """CPA movement attribution (shift-share decomposition).
 
-Answers: of the blended primary-event CPA change from the account's best month
-to now, how much is each of four orthogonal sources:
+Answers: of the blended primary-event CPA change from the best eligible month
+to the latest eligible month, how much is each of four orthogonal sources:
 
-  - within-ad creative wear  (ads that kept running but changed their own efficiency)
+  - within-ad efficiency change (ads that delivered in both months)
   - mix shift / reallocation  (spend moving toward less-efficient ads)
-  - new-creative entry        (newly-launched ads landing above/below the baseline bar)
-  - paused-winner exit         (efficient ads turned off)
+  - ad entry (ads with spend only in the comparison month)
+  - ad exit (ads with spend only in the baseline month)
 
 This is the Foster-Haltiwanger-Krizan dynamic productivity decomposition applied
 to ad efficiency (events per spend). Ads are matched by ad_id across the two
@@ -22,9 +22,9 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from _shared import get_event_value, get_purchase_value, get_purchases, purchase_type  # noqa: E402
 from sections._helpers import md_table, fmt_money, DASH  # noqa: E402
-from sections._funnel import get_funnel_spec  # noqa: E402
+from sections._funnel import get_funnel_spec, value_mode  # noqa: E402
 
-HEADER = "## CPA movement attribution (within-ad wear vs mix shift vs new creative)"
+HEADER = "## CPA movement attribution (within-ad change, spend mix, entry and exit)"
 
 
 def _per_ad_by_month(rows, event):
@@ -38,7 +38,10 @@ def _per_ad_by_month(rows, event):
         cell = out[m][ad]
         cell["spend"] += float(r.get("spend") or 0)
         cell["ev"] += get_event_value(r, event) if event else 0.0
-    return out
+    # An ad with no spend in a month has no efficiency to compare. Keep
+    # zero-spend rows for ads that did spend elsewhere in the same month.
+    return {month: {ad: cell for ad, cell in ads.items() if cell["spend"] > 0}
+            for month, ads in out.items()}
 
 
 def _blended_cpa(month_map):
@@ -64,9 +67,10 @@ def _render_cpa(account_map):
     # Materiality per month: months with spend >= 10% of the max monthly spend and >0 events.
     month_spend = {m: sum(c["spend"] for c in mm.values()) for m, mm in by_month.items()}
     month_ev = {m: sum(c["ev"] for c in mm.values()) for m, mm in by_month.items()}
-    max_spend = max(month_spend.values()) if month_spend else 0
-    material_months = sorted(m for m in by_month
-                             if month_spend[m] >= 0.10 * max_spend and month_ev[m] > 0)
+    failed = set((account_map.get("creative_summary") or {}).get("failed_months") or [])
+    max_spend = max((v for m, v in month_spend.items() if m not in failed), default=0)
+    material_months = sorted(m for m in by_month if m not in failed
+                             and month_spend[m] >= 0.10 * max_spend and month_ev[m] > 0)
     if len(material_months) < 2:
         return f"{HEADER}\n\nNot enough material monthly history for an attribution.\n"
 
@@ -78,14 +82,12 @@ def _render_cpa(account_map):
     baseline = min([m for m in material_months if m != recent], key=cpa_of)
 
     cpa0, S0, E0ev = _blended_cpa(by_month[baseline])
-    cpa1, S1, E1ev = _blended_cpa(by_month[recent])
+    cpa1, S1, _ = _blended_cpa(by_month[recent])
     if not cpa0 or not cpa1 or not S0 or not S1:
         return f"{HEADER}\n\nInsufficient spend/events in the baseline or recent month to attribute.\n"
 
     # Efficiency e = events per spend; aggregate Eff = total events / total spend.
     Eff0 = E0ev / S0
-    Eff1 = E1ev / S1
-    dEff = Eff1 - Eff0
 
     m0, m1 = by_month[baseline], by_month[recent]
     ads = set(m0) | set(m1)
@@ -111,24 +113,28 @@ def _render_cpa(account_map):
     # FHK identity: dEff = within + between + cross + entry - exit_
     reallocation = between + cross  # combine the two reallocation terms for readability
 
-    # Translate efficiency components into CPA terms. Components sum to dEff; scaling
-    # by (dCPA/dEff) makes them sum to the actual CPA change. dEff>0 => CPA fell.
+    # For CPA = 1 / efficiency, the exact conversion factor is
+    # -1 / (Eff0 * Eff1). This also preserves offsets when blended CPA is flat.
     dCPA = cpa1 - cpa0
-    scale = (dCPA / dEff) if dEff else 0.0
+    scale = -cpa0 * cpa1
     comp_cpa = {
-        "Within-ad creative wear": within * scale,
-        "Mix shift (spend reallocation)": reallocation * scale,
-        "New-creative entry": entry * scale,
-        "Paused-winner exit": (-exit_) * scale,
+        "Within-ad efficiency change": within * scale,
+        "Mix shift and its interaction with within-ad change": reallocation * scale,
+        "Ad entry": entry * scale,
+        "Ad exit": (-exit_) * scale,
     }
 
     arrow = "up" if dCPA > 0 else ("down" if dCPA < 0 else "flat")
     lines = [
         f"Blended {label} CPA moved from {fmt_money(cpa0, currency)} ({baseline}, best at scale) "
         f"to {fmt_money(cpa1, currency)} ({recent}), {arrow} {fmt_money(abs(dCPA), currency)}. "
-        f"Matched on ad_id across {n_common} continuing ads, {n_entry} new, {n_exit} paused (material ads).",
+        f"Matched on ad_id across {n_common} continuing ads, {n_entry} entering and {n_exit} exiting. "
+        "Ads without spend in a comparison month are excluded from that month.",
         "Each source's contribution to that change (positive pushed CPA up, negative pulled it down):",
     ]
+    latest_spend_month = max([m for m in by_month if month_spend[m] > 0] + list(failed))
+    if recent != latest_spend_month:
+        lines.insert(1, f"The latest month with spend ({latest_spend_month}) did not qualify for the comparison.")
     # Sort by absolute CPA impact, descending.
     ordered = sorted(comp_cpa.items(), key=lambda kv: (-abs(kv[1]), kv[0]))
     body_rows = [[k, ("+" if v >= 0 else "-") + fmt_money(abs(v), currency)] for k, v in ordered]
@@ -136,14 +142,8 @@ def _render_cpa(account_map):
 
     # Headline read: the dominant source (only meaningful when CPA actually moved up).
     if dCPA > 0:
-        top_k, top_v = max(comp_cpa.items(), key=lambda kv: kv[1])
-        reads = {
-            "Within-ad creative wear": "existing winners themselves got less efficient (creative fatigue / scale).",
-            "Mix shift (spend reallocation)": "spend moved toward less-efficient ads, not that any single ad decayed.",
-            "New-creative entry": "newly-launched creatives are landing worse than the bar they joined.",
-            "Paused-winner exit": "efficient ads were turned off and not replaced at the same efficiency.",
-        }
-        lines.append(f"Dominant source: **{top_k}** ({reads.get(top_k, '')})")
+        top_k = max(comp_cpa, key=comp_cpa.get)
+        lines.append(f"Largest contribution to the increase: **{top_k}**.")
     elif dCPA < 0:
         lines.append("Blended CPA improved over the window; no degradation to attribute.")
 
@@ -154,26 +154,28 @@ def _render_roas(account_map) -> str:
     """The same shift-share on ROAS. Efficiency is value per spend, so the parts add up to the ROAS change directly."""
     title = "### ROAS movement attribution"
     rows = account_map.get("data", {}).get("insights_per_ad_monthly") or []
-    ptype = purchase_type(rows)
+    ptype = value_mode(account_map)["purchase_type"] or purchase_type(rows)
     if not rows or not ptype:
         return f"{title}\n\nNo per-ad purchase value in this data pull, so ROAS movement cannot be attributed.\n"
-    by_month = defaultdict(lambda: defaultdict(lambda: {"spend": 0.0, "val": 0.0}))
-    purchases = defaultdict(float)
+    by_month = defaultdict(lambda: defaultdict(lambda: {"spend": 0.0, "val": 0.0, "purchases": 0.0}))
     for r in rows:
         m, ad = (r.get("date_start") or r.get("month") or "")[:7], r.get("ad_id")
         if not m or not ad:
             continue
-        sp = float(r.get("spend") or 0)
-        if sp <= 0:
-            continue  # value with no spend has no ROAS and would break the identity
-        by_month[m][ad]["spend"] += sp
-        by_month[m][ad]["val"] += get_purchase_value(r, ptype)
-        purchases[m] += get_purchases(r, ptype)
+        cell = by_month[m][ad]
+        cell["spend"] += float(r.get("spend") or 0)
+        cell["val"] += get_purchase_value(r, ptype)
+        cell["purchases"] += get_purchases(r, ptype)
+    by_month = {month: {ad: cell for ad, cell in ads.items() if cell["spend"] > 0}
+                for month, ads in by_month.items()}
+    purchases = {month: sum(c["purchases"] for c in ads.values()) for month, ads in by_month.items()}
     spend = {m: sum(c["spend"] for c in mm.values()) for m, mm in by_month.items()}
     value = {m: sum(c["val"] for c in mm.values()) for m, mm in by_month.items()}
-    max_spend = max(spend.values()) if spend else 0
-    # A month counts only with real spend AND at least 30 purchases, so a fluke month cannot be "best".
-    material = sorted(m for m in by_month if spend[m] >= 0.10 * max_spend and value[m] > 0 and purchases[m] >= 30)
+    failed = set((account_map.get("creative_summary") or {}).get("failed_months") or [])
+    max_spend = max((v for m, v in spend.items() if m not in failed), default=0)
+    # Require material spend and at least 30 matching purchases.
+    material = sorted(m for m in by_month if m not in failed
+                      and spend[m] >= 0.10 * max_spend and value[m] > 0 and purchases[m] >= 30)
     if len(material) < 2:
         return (f"{title}\n\nNot enough months with real spend and at least 30 purchases to attribute a ROAS "
                 "change.\n")
@@ -201,31 +203,29 @@ def _render_roas(account_map) -> str:
             exit_ += w0 * (r0 - R0)
     comp = {
         "Within-ad change (same ads, different return)": within,
-        "Mix shift (spend reallocation)": realloc,
-        "New-creative entry": entry,
-        "Paused-ad exit": -exit_,
+        "Mix shift and its interaction with within-ad change": realloc,
+        "Ad entry": entry,
+        "Ad exit": -exit_,
     }
     d = R1 - R0
     arrow = "down" if d < 0 else ("up" if d > 0 else "flat")
     lines = [
         f"ROAS moved from {R0:.2f} ({baseline}, best at scale) to {R1:.2f} ({recent}), {arrow} {abs(d):.2f}. "
-        f"Matched on ad_id across {n_common} continuing ads, {n_entry} new, {n_exit} paused.",
+        f"Matched on ad_id across {n_common} continuing ads, {n_entry} entering and {n_exit} exiting. "
+        "Ads without spend in a comparison month are excluded from that month.",
         "Each source's contribution to that change, in ROAS points (negative pulled ROAS down):",
     ]
+    latest_spend_month = max([m for m in by_month if spend[m] > 0] + list(failed))
+    if recent != latest_spend_month:
+        lines.insert(1, f"The latest month with spend ({latest_spend_month}) did not qualify for the comparison.")
     if n_common == 0:
-        lines.append("No ad ran in both months, so the whole change lands on new-creative entry by construction: "
-                     "this says the ad set turned over completely, not which change caused it.")
+        lines.append("The months had zero ad IDs in common. The entry term compares the full later ad mix "
+                     "with the baseline ad mix.")
     ordered = sorted(comp.items(), key=lambda kv: (-abs(kv[1]), kv[0]))
     table = md_table(["Source", "Contribution to ROAS change"], [[k, "0.00" if abs(v) < 0.005 else f"{v:+.2f}"] for k, v in ordered])
     if d < 0:
-        worst = min(comp.items(), key=lambda kv: kv[1])[0]
-        reads = {
-            "Within-ad change (same ads, different return)": "the ads that kept running returned less per dollar (fatigue, or smaller orders).",
-            "Mix shift (spend reallocation)": "spend moved toward lower-ROAS ads, not that any single ad decayed.",
-            "New-creative entry": "newly launched ads are returning less than the bar they joined.",
-            "Paused-ad exit": "high-ROAS ads were turned off and not replaced at the same return.",
-        }
-        lines.append(f"Dominant source: **{worst}** ({reads[worst]})")
+        worst = min(comp, key=comp.get)
+        lines.append(f"Largest contribution to the decline: **{worst}**.")
     else:
         lines.append("ROAS held or improved over the window; no decline to attribute.")
     return f"{title}\n\n" + "\n".join(lines) + "\n\n" + table + "\n"
@@ -233,7 +233,6 @@ def _render_roas(account_map) -> str:
 
 def render(account_map):
     out = _render_cpa(account_map)
-    from sections._funnel import value_mode
     if value_mode(account_map)["on"]:
         out += "\n" + _render_roas(account_map)
     return out
