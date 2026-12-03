@@ -1,10 +1,10 @@
-# Deep Meta Ads Account Audit
+# The Deepest Meta Audit Super Agent
 
 A free, read-only audit of your Meta (Facebook / Instagram) ad account: 15 checks, run on your own data, inside the AI you already use. Built and tested on Claude Fable 5.2, with backup steps for Gemini and ChatGPT.
 
 This repository holds everything:
-- **[GUIDE.md](GUIDE.md)**: start here. Setup steps and the prompts.
-- **[prompts/](prompts/)**: the three prompts on their own.
+- **[GUIDE.md](GUIDE.md)**: start here. Setup steps and the agent instructions.
+- **[agent/](agent/)**: the three sets of agent instructions on their own.
 - **[SKILL.md](SKILL.md)**: the skill file for Claude Code and other agents.
 - **The audit engine** (`run.py`, `assemble.py`, `sections/`): Python that reads your account through Meta's API and computes every number in code.
 
@@ -38,7 +38,7 @@ Built and open-sourced by [RocketShip HQ](https://www.rocketshiphq.com), a perfo
 | **2. Export a CSV** | One export from Ads Manager. Works in Claude, Gemini or ChatGPT. | Any model, no connection |
 | **3. The audit engine** | Your own read-only access token and Python | The deepest read |
 
-Ways 1 and 2 are a copy-paste prompt: see [GUIDE.md](GUIDE.md). Way 3 is below.
+Ways 1 and 2 are copy-paste agent instructions: see [GUIDE.md](GUIDE.md). Way 3 is below.
 
 All three handle both cost-per-action accounts and ROAS accounts.
 
@@ -55,7 +55,7 @@ python run.py myapp           # pulls the data -> output/account_map_myapp_<date
 python assemble.py myapp      # writes output/audit_myapp_<date>.md
 ```
 
-`myapp` is any label you choose for the file names. Then give the audit file to Claude with [Prompt C](prompts/prompt_c_engine_output.md), which turns it into the 15-check audit. In Claude Code, open this folder and say "run the Meta account audit": it follows [SKILL.md](SKILL.md) and does all of this itself.
+`myapp` is any label you choose for the file names. Then give the audit file to Claude with [agent instructions C](agent/agent_c_engine_output.md), which turns it into the 15-check audit. In Claude Code, open this folder and say "run the Meta account audit": it follows [SKILL.md](SKILL.md) and does all of this itself.
 
 Keep your token in `.env`. Never paste it into a chat.
 

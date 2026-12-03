@@ -1,4 +1,4 @@
-# Prompt C: turn the engine output into the audit
+# Agent instructions C: turn the engine output into the audit
 
 Copy everything in the block below. Setup steps are in [GUIDE.md](../GUIDE.md).
 

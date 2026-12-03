@@ -23,8 +23,8 @@ Ask one question: does the user have a Meta access token with `ads_read`?
 | Situation | Route |
 |---|---|
 | Token available | **Engine** (step 2). Deepest. Handles cost-per-event and ROAS accounts. |
-| No token, using Claude with Meta's Ads connector | `prompts/prompt_a_cost_per_action.md` or `prompts/prompt_b_roas.md` |
-| No token, CSV exports from Ads Manager | Same prompts, with the export steps in `GUIDE.md` |
+| No token, using Claude with Meta's Ads connector | `agent/agent_a_cost_per_action.md` or `agent/agent_b_roas.md` |
+| No token, CSV exports from Ads Manager | Same agent instructions, with the export steps in `GUIDE.md` |
 
 ## 2. Engine route
 1. `pip install -r requirements.txt`
@@ -37,7 +37,7 @@ Ask one question: does the user have a Meta access token with `ads_read`?
 If a pull fails for one breakdown, the section says "Not available" with Meta's message. Carry on and list it under what could not be assessed.
 
 ## 3. Write the audit
-Follow `prompts/prompt_c_engine_output.md` exactly: TL;DR, scorecard, the 15 checks each ending with "What it means:", hypothesis ledger and draft recommendations, emergent opportunities, what could not be assessed.
+Follow `agent/agent_c_engine_output.md` exactly: TL;DR, scorecard, the 15 checks each ending with "What it means:", hypothesis ledger and draft recommendations, emergent opportunities, what could not be assessed.
 
 Where each check lives in the engine output:
 

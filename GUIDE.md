@@ -1,4 +1,4 @@
-# Free Deep Meta Account Audit (built for Claude Fable 5.2)
+# The Deepest Meta Audit Super Agent (built for Claude Fable 5.2)
 
 A senior-strategist structural read of your Meta ad account, run on your own data, inside the AI you already use. Built and tested on Claude Fable 5.2. It also runs on other Claude models, Gemini or ChatGPT. No access tokens, and nothing comes to us.
 
@@ -18,20 +18,20 @@ Built by RocketShip HQ, a performance marketing and creative agency.
 
 ---
 
-## Which prompt do you need?
+## Which agent instructions do you need?
 
-There are two prompts below. Pick the one that matches how your account is judged.
+There are two sets of agent instructions below. Pick the one that matches how your account is judged.
 
-- **Prompt A: cost-per-action accounts.** Your north-star is a cheap cost per event: cost per trial, subscription, purchase, registration, or install. Most subscription and trial apps, lead-gen, and count-based purchase accounts live here.
-- **Prompt B: ROAS / value accounts.** Your north-star is return on ad spend: revenue divided by spend, where each purchase carries a different dollar value. Most e-commerce and many games live here. A $400 order and a $4 order are not the same event.
+- **Agent instructions A: cost-per-action accounts.** Your north-star is a cheap cost per event: cost per trial, subscription, purchase, registration, or install. Most subscription and trial apps, lead-gen, and count-based purchase accounts live here.
+- **Agent instructions B: ROAS / value accounts.** Your north-star is return on ad spend: revenue divided by spend, where each purchase carries a different dollar value. Most e-commerce and many games live here. A $400 order and a $4 order are not the same event.
 
-Not sure? If you judge the account on cost per conversion, use Prompt A. If you judge it on revenue per dollar spent, use Prompt B.
+Not sure? If you judge the account on cost per conversion, use instructions A. If you judge it on revenue per dollar spent, use instructions B.
 
 ---
 
 ## What you need
 - **Claude with Fable 5.2** (recommended; what we built and tested it on). Pick Fable 5.2 in the model menu at claude.ai. Fable is on Claude's paid plans, not the free one, and on Pro it runs on usage credits. Any other Claude model works too.
-- No Fable? The same prompt runs on any Claude model, on **Gemini** (we also tested Gemini 4 Neon) or on **ChatGPT**. It needs a model that can read an uploaded file and run calculations.
+- No Fable? The same agent runs on any Claude model, on **Gemini** (we also tested Gemini 4 Neon) or on **ChatGPT**. It needs a model that can read an uploaded file and run calculations.
 - Your Meta ad account: connected to Claude (Way 1), exported as a CSV (Way 2), or read by the audit engine with your own access token (Way 3).
 - About 10 minutes.
 
@@ -42,12 +42,12 @@ Not sure? If you judge the account on cost per conversion, use Prompt A. If you 
 2. Give it a name, paste `https://mcp.facebook.com/ads`, and click **Add**. This is Meta's own Ads connector.
 3. Click **Connect**, sign in with your Facebook business login, and pick the ad account.
 4. Start a new chat and choose **Fable 5.2**. Click **+** in the message box, open **Connectors**, and check the Meta connector is switched on.
-5. Paste Prompt A or Prompt B.
+5. Paste agent instructions A or B.
 
 Claude pulls the data live, so there is nothing to export. We tested this route in Claude.
 
 Three things to know:
-- **The connector can also change your ads.** Meta built it to create and edit campaigns, not only read them. Both prompts tell the model to read only and change nothing. If Claude ever asks permission to edit, pause or create something, decline.
+- **The connector can also change your ads.** Meta built it to create and edit campaigns, not only read them. Both sets of instructions tell the model to read only and change nothing. If Claude ever asks permission to edit, pause or create something, decline.
 - **It is in beta.** Some accounts connect and return no data. If that happens, use Way 2.
 - **On a Team or Enterprise plan,** an owner has to add the connector before you can use it.
 
@@ -61,7 +61,7 @@ Three things to know:
 5. Add two video columns: in Customize Columns, turn on **3-second video plays** and **ThruPlays**. This is how the audit tells video from static, and how it works out hook and hold rates.
 6. Turn on **Attribution setting** in Customize Columns. Results depend on the attribution window, and this tells the audit which window each row was counted on.
 7. Optional, for a sharper read: if Customize Columns shows **Ad ID** and **Date created**, turn them on. Ad ID keeps two ads with the same name apart. Date created gives the audit a closer launch date.
-8. **If you are using Prompt B (ROAS / value):** also turn on **Purchases**, **Purchases conversion value** and **Purchase ROAS (return on ad spend)**. Your account may label these with **Website** or **Mobile app** in front. Without a value column, a ROAS audit cannot run.
+8. **If you are using instructions B (ROAS / value):** also turn on **Purchases**, **Purchases conversion value** and **Purchase ROAS (return on ad spend)**. Your account may label these with **Website** or **Mobile app** in front. Without a value column, a ROAS audit cannot run.
 9. Set **Breakdown: By Time, Month**.
 10. Click the **export / download** button above the table and save as **CSV**.
 
@@ -82,9 +82,9 @@ Note on creative format: the audit classifies each ad as video or static from it
 Note on ad age: without the Date created column, an export only shows when an ad first appears in your date range. The audit then treats ads already running in the first month as "launched in or before" that month, so a longer range gives a truer freshness read.
 
 **Then run it:**
-- **Claude:** new chat at claude.ai, choose **Fable 5.2**, attach the CSV file(s) with the **+** button, paste the prompt and send.
-- **Gemini:** new chat at gemini.google.com, choose the most capable model you have (Gemini 4 Neon is on the Google AI Pro and Ultra plans), attach the file(s), paste the prompt and send.
-- **ChatGPT:** new chat, choose the most capable model you have, attach the file(s), paste the prompt and send.
+- **Claude:** new chat at claude.ai, choose **Fable 5.2**, attach the CSV file(s) with the **+** button, paste the agent instructions and send.
+- **Gemini:** new chat at gemini.google.com, choose the most capable model you have (Gemini 4 Neon is on the Google AI Pro and Ultra plans), attach the file(s), paste the agent instructions and send.
+- **ChatGPT:** new chat, choose the most capable model you have, attach the file(s), paste the agent instructions and send.
 
 The model works through the numbers with its own code. Allow a few minutes on a full export.
 
@@ -104,7 +104,7 @@ Steps:
 2. In the folder, run `pip install -r requirements.txt`.
 3. Copy `.env.example` to `.env`. Put in your access token (it needs `ads_read` only) and your ad account id. The token stays in that file on your machine. Never paste it into a chat.
 4. Run `python run.py myapp`, then `python assemble.py myapp`. The audit data lands in `output/audit_myapp_<date>.md`.
-5. Give that file to Claude with **Prompt C** below. In Claude Code, open the folder and say "run the Meta account audit": it follows `SKILL.md` and does steps 2 to 5 itself.
+5. Give that file to Claude with **agent instructions C** below. In Claude Code, open the folder and say "run the Meta account audit": it follows `SKILL.md` and does steps 2 to 5 itself.
 
 Two things to know:
 - It handles both kinds of account. Cost per event is always audited. If Meta reports purchase value for your account, it also audits ROAS: revenue and ROAS by month, what moved ROAS (order value, conversion rate, CTR or CPM), and where spend sits against where revenue comes from.
@@ -115,7 +115,7 @@ Check two or three numbers against Ads Manager, whichever model you used. The re
 
 ---
 
-## Prompt A: cost-per-action accounts (copy everything in this block)
+## Agent instructions A: cost-per-action accounts (copy everything in this block)
 
 ```
 You are a senior Meta Ads growth strategist running a STRUCTURAL AUDIT of an ad
@@ -391,7 +391,7 @@ Never omit it.
 
 ---
 
-## Prompt B: ROAS / value accounts (copy everything in this block)
+## Agent instructions B: ROAS / value accounts (copy everything in this block)
 
 ```
 You are a senior Meta Ads growth strategist running a STRUCTURAL AUDIT of an ad
@@ -691,7 +691,7 @@ Never omit it.
 
 ---
 
-## Prompt C: turn the engine output into the audit (Way 3 only)
+## Agent instructions C: turn the engine output into the audit (Way 3 only)
 
 ```
 You are a senior Meta Ads growth strategist. I have attached the output of the
@@ -761,7 +761,7 @@ The audit opens with a data check, a short list of findings and a scorecard. The
 | Attribution | Which window are these results counted on? | If settings are mixed, compare campaigns only where the setting matches |
 | Spend concentration | Is my budget riding on one campaign, or spread across too many small ad sets? | Decide whether that is a choice or an accident |
 | Trend | When did cost or return change, and what did extra budget buy? | Compare the marginal figure with the average: a big gap means the last dollars are working much harder or much less |
-| Funnel read (ROAS decomposition in Prompt B) | Is the change media cost, the creative, or what happens after the click? | Send the problem to the right team: media, creative or product |
+| Funnel read (ROAS decomposition in instructions B) | Is the change media cost, the creative, or what happens after the click? | Send the problem to the right team: media, creative or product |
 | Reach and frequency | Is growth coming from new people, or the same people seeing ads more often? | If frequency climbs while reach stalls, more budget alone will not fix it |
 | Creative concentration | How much rides on my top few ads? | Know what happens to spend on the day the top ad tires |
 | Creative volume and format mix | Am I shipping enough new ads, and in which formats? | Compare your launch pace with how fast winners fade |
@@ -802,7 +802,7 @@ Stay in the same chat and ask. The model still has your data.
 
 This free version reads what a CSV export or Meta's connector can see. There are three ways to go deeper.
 
-**Free and deeper: connect your Meta ad account (Way 1 above, in Claude).** If you ran the audit on a CSV, connect the account and re-run the prompt. With a live connection, Claude pulls the data directly, with no exports.
+**Free and deeper: connect your Meta ad account (Way 1 above, in Claude).** If you ran the audit on a CSV, connect the account and run the agent again. With a live connection, Claude pulls the data directly, with no exports.
 
 **The full audit, two ways.** The full RocketShip HQ audit reads the parts this version leaves out:
 - the conversion event of record for each ad set
