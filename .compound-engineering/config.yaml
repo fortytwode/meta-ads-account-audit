@@ -1,0 +1,17 @@
+# Shared AFG policy. Until this file reaches master, it has no effect.
+autonomous_profile: hands-off
+autonomous_motions:
+  - main-red
+  - bugs
+  - security
+  - backlog
+  - stack
+  - climb
+  - create
+autonomous_landing: direct
+autonomous_ci: ignored
+autonomous_merge_method: squash
+autonomous_trusted_authors:
+  - fortytwode
+autonomous_checks:
+  - run: python3.12 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt && .venv/bin/python -m pytest tests -q

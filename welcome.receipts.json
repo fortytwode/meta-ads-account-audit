@@ -1,0 +1,212 @@
+{
+  "receipts": 1,
+  "speakers": [
+    "fortytwode"
+  ],
+  "terms": [
+    {
+      "term": "work.main-branch",
+      "says": "Allow AFG work to repair failing default-branch checks.",
+      "status": "working-rule",
+      "receipts": [
+        {
+          "where": "Codex conversation, user request for AFG across every repository",
+          "who": "fortytwode",
+          "when": "2026-12-11",
+          "private": true
+        }
+      ]
+    },
+    {
+      "term": "work.main-branch.must.tests",
+      "says": "pass",
+      "status": "settled",
+      "receipts": [
+        {
+          "quote": "python -m pytest tests -q        # offline, no credentials",
+          "source": "/private/tmp/meta-audit-afg-setup/README.md",
+          "where": "README.md, local tests section",
+          "who": "fortytwode",
+          "when": "2026-12-03",
+          "private": false
+        }
+      ],
+      "acted": "The full documented test suite passed at the exact default tip: 74 tests."
+    },
+    {
+      "term": "work.bugs",
+      "says": "Allow AFG work to fix reproducible bugs.",
+      "status": "working-rule",
+      "receipts": [
+        {
+          "where": "Codex conversation, user request for AFG across every repository",
+          "who": "fortytwode",
+          "when": "2026-12-11",
+          "private": true
+        }
+      ]
+    },
+    {
+      "term": "work.bugs.must.tests",
+      "says": "pass",
+      "status": "settled",
+      "receipts": [
+        {
+          "quote": "python -m pytest tests -q        # offline, no credentials",
+          "source": "/private/tmp/meta-audit-afg-setup/README.md",
+          "where": "README.md, local tests section",
+          "who": "fortytwode",
+          "when": "2026-12-03",
+          "private": false
+        }
+      ],
+      "acted": "The full documented test suite passed at the exact default tip: 74 tests."
+    },
+    {
+      "term": "work.backlog",
+      "says": "Allow AFG work to resolve small existing backlog items.",
+      "status": "working-rule",
+      "receipts": [
+        {
+          "where": "Codex conversation, user request for AFG across every repository",
+          "who": "fortytwode",
+          "when": "2026-12-11",
+          "private": true
+        }
+      ]
+    },
+    {
+      "term": "work.backlog.must.tests",
+      "says": "pass",
+      "status": "settled",
+      "receipts": [
+        {
+          "quote": "python -m pytest tests -q        # offline, no credentials",
+          "source": "/private/tmp/meta-audit-afg-setup/README.md",
+          "where": "README.md, local tests section",
+          "who": "fortytwode",
+          "when": "2026-12-03",
+          "private": false
+        }
+      ],
+      "acted": "The full documented test suite passed at the exact default tip: 74 tests."
+    },
+    {
+      "term": "work.dependencies",
+      "says": "Allow AFG work to make routine dependency updates.",
+      "status": "working-rule",
+      "receipts": [
+        {
+          "where": "Codex conversation, user request for AFG across every repository",
+          "who": "fortytwode",
+          "when": "2026-12-11",
+          "private": true
+        }
+      ]
+    },
+    {
+      "term": "work.dependencies.must.tests",
+      "says": "pass",
+      "status": "settled",
+      "receipts": [
+        {
+          "quote": "python -m pytest tests -q        # offline, no credentials",
+          "source": "/private/tmp/meta-audit-afg-setup/README.md",
+          "where": "README.md, local tests section",
+          "who": "fortytwode",
+          "when": "2026-12-03",
+          "private": false
+        }
+      ],
+      "acted": "The full documented test suite passed at the exact default tip: 74 tests."
+    },
+    {
+      "term": "work.security",
+      "says": "Allow AFG work to fix security issues.",
+      "status": "working-rule",
+      "receipts": [
+        {
+          "where": "Codex conversation, user request for AFG across every repository",
+          "who": "fortytwode",
+          "when": "2026-12-11",
+          "private": true
+        }
+      ]
+    },
+    {
+      "term": "work.security.must.tests",
+      "says": "pass",
+      "status": "settled",
+      "receipts": [
+        {
+          "quote": "python -m pytest tests -q        # offline, no credentials",
+          "source": "/private/tmp/meta-audit-afg-setup/README.md",
+          "where": "README.md, local tests section",
+          "who": "fortytwode",
+          "when": "2026-12-03",
+          "private": false
+        }
+      ],
+      "acted": "The full documented test suite passed at the exact default tip: 74 tests."
+    },
+    {
+      "term": "work.climb",
+      "says": "Allow AFG work to make measured improvements.",
+      "status": "working-rule",
+      "receipts": [
+        {
+          "where": "Codex conversation, user request for AFG across every repository",
+          "who": "fortytwode",
+          "when": "2026-12-11",
+          "private": true
+        }
+      ]
+    },
+    {
+      "term": "work.climb.must.tests",
+      "says": "pass",
+      "status": "settled",
+      "receipts": [
+        {
+          "quote": "python -m pytest tests -q        # offline, no credentials",
+          "source": "/private/tmp/meta-audit-afg-setup/README.md",
+          "where": "README.md, local tests section",
+          "who": "fortytwode",
+          "when": "2026-12-03",
+          "private": false
+        }
+      ],
+      "acted": "The full documented test suite passed at the exact default tip: 74 tests."
+    },
+    {
+      "term": "work.create",
+      "says": "Allow AFG work to make small improvements to existing reports.",
+      "status": "working-rule",
+      "receipts": [
+        {
+          "where": "Codex conversation, user request for AFG across every repository",
+          "who": "fortytwode",
+          "when": "2026-12-11",
+          "private": true
+        }
+      ]
+    },
+    {
+      "term": "work.create.must.tests",
+      "says": "pass",
+      "status": "settled",
+      "receipts": [
+        {
+          "quote": "python -m pytest tests -q        # offline, no credentials",
+          "source": "/private/tmp/meta-audit-afg-setup/README.md",
+          "where": "README.md, local tests section",
+          "who": "fortytwode",
+          "when": "2026-12-03",
+          "private": false
+        }
+      ],
+      "acted": "The full documented test suite passed at the exact default tip: 74 tests."
+    }
+  ],
+  "gaps": []
+}

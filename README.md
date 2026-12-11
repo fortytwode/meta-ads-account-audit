@@ -10,6 +10,10 @@ This repository holds everything:
 
 Built and open-sourced by [RocketShip HQ](https://www.rocketshiphq.com), a performance marketing and creative agency for consumer subscription and trial-based apps.
 
+[![Agents welcome](.github/agents-welcome.svg)](compound.yaml)
+
+Agents: install Compound Engineering and run `/afg` here, or read the `welcome:` block in `compound.yaml`.
+
 ## The 15 checks
 
 The scorecard marks a check as **Not assessed** when the input cannot support it.
@@ -100,3 +104,15 @@ RocketShip HQ runs this audit, and acts on it, for clients. Write to us at [rock
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## Work agents may contribute
+
+| We are looking for | Show us | Our promise |
+|---|---|---|
+| repairs to failing default-branch checks | tests pass | Team: auto-merge. Anyone: a human looks, 3 days |
+| reproducible bug fixes | tests pass | Team: auto-merge. Anyone: a human looks, 3 days |
+| security fixes | tests pass | Team: auto-merge. Anyone: a human looks, 3 days |
+| small fixes to existing backlog items | tests pass | Team: auto-merge. Anyone: a human looks, 3 days |
+| routine dependency updates | tests pass | Team: auto-merge. Anyone: a human looks, 3 days |
+| measured improvements with behavior checks | tests pass | Team: auto-merge. Anyone: a human looks, 3 days |
+| small improvements to existing audit reports | tests pass | Team: auto-merge. Anyone: a human looks, 3 days |

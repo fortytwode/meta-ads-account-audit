@@ -1,0 +1,69 @@
+welcome:
+  contract: "1"
+  owner: fortytwode
+  late_answers_go_to: fortytwode
+  start_here:
+    - Find your kind of work under work. Not there? Stop.
+    - Check open pull requests, so you do not repeat work.
+    - Make one small change of that kind, and nothing else.
+    - Do everything under must and keep the output.
+    - For `fortytwode`, leave one tested commit on the job branch for `/afg` to validate and land; do not push or merge it.
+    - Other contributors open one pull request titled "[kind] what changed", with the output.
+    - Unsure? Ask in an issue and stop.
+  work:
+    main-branch:
+      about: repairs to failing default-branch checks
+      motion: main-red
+      must: {tests: pass}
+      open_to:
+        team: auto-merge
+        anyone: human looks, 3 days
+    bugs:
+      about: reproducible bug fixes
+      motion: bugs
+      must: {tests: pass}
+      open_to:
+        team: auto-merge
+        anyone: human looks, 3 days
+    security:
+      about: security fixes
+      motion: security
+      must: {tests: pass}
+      open_to:
+        team: auto-merge
+        anyone: human looks, 3 days
+    backlog:
+      about: small fixes to existing backlog items
+      motion: backlog
+      must: {tests: pass}
+      open_to:
+        team: auto-merge
+        anyone: human looks, 3 days
+    dependencies:
+      about: routine dependency updates
+      motion: stack
+      must: {tests: pass}
+      open_to:
+        team: auto-merge
+        anyone: human looks, 3 days
+    climb:
+      about: measured improvements with behavior checks
+      motion: climb
+      must: {tests: pass}
+      open_to:
+        team: auto-merge
+        anyone: human looks, 3 days
+    create:
+      about: small improvements to existing audit reports
+      motion: create
+      must: {tests: pass}
+      open_to:
+        team: auto-merge
+        anyone: human looks, 3 days
+  not_listed: refused
+  rules:
+    evidence: the repository checks it; a claim is not evidence
+    refusal: names a term of this block
+    missing_rule: refuse once, close that kind, write the rule
+    silence: never a yes
+    counts: this block on the default branch; only the owner changes it
